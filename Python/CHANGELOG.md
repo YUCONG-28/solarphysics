@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+- Plan and resume SRH raw FITS downloads, match packet-complete circular
+  polarization scans by actual UTC, and run an optional local single-frame
+  synthesis example. See the [SRH guide](../docs/srh-imaging.md).
+
 - Read SHARP CEA vector boundaries and explicitly specified local magnetic NPZ
   grids. Analyze model radio frequency bands along PFSS field lines, with
   opt-in field-strength sampling and compatibility for older bundles.
