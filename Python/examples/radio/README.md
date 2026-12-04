@@ -45,6 +45,7 @@ independently when composing an analysis.
 
 ## Related documents
 
+- [SRH imaging](../../../docs/srh-imaging.md) — optional single-frame example using caller-supplied SRH FITS.
 - [Python/README.md](../../README.md) — library boundary, install and verification.
 - [Python/docs/FUNCTION_MAP.md](../../docs/FUNCTION_MAP.md) — radio input and output contracts.
 - [Python/CONTRIBUTING.md](../../CONTRIBUTING.md) — the library change loop and its checks.

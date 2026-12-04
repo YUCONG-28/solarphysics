@@ -53,6 +53,7 @@ _SUBMODULES = {
     "reprojection": "solar_toolkit.radio.reprojection",
     "roi_lightcurve": "solar_toolkit.radio.roi_lightcurve",
     "spectrogram": "solar_toolkit.radio.spectrogram",
+    "srh": "solar_toolkit.radio.srh",
     "time_matching": "solar_toolkit.radio.time_matching",
     "trajectory": "solar_toolkit.radio.trajectory",
 }

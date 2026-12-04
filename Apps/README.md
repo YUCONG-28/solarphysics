@@ -167,6 +167,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Apps\run.ps1 workflow 
 
 ```bash
 ./Apps/run.sh workflow radio cso --help
+./Apps/run.sh workflow radio srh-download --help
 ./Apps/run.sh workflow radio source-map --help
 ./Apps/run.sh workflow radio source-map --config-file "<private-config-dir>/radio.json"
 ```
@@ -175,6 +176,10 @@ A JSON file may contain a `user` section and the model sections required by the
 chosen workflow. There are no built-in observation presets; absent scientific
 configuration raises an explicit error. Other domains expose their own input
 options rather than a universal configuration format.
+
+`workflow radio srh-download` accepts explicit UTC bounds and a destination.
+Use the [SRH guide](../docs/srh-imaging.md) for archive preview and single-frame
+imaging.
 
 ### Commands
 
