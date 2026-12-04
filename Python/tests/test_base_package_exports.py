@@ -87,6 +87,7 @@ import pytest
                 "links": "solar_toolkit.net.links",
                 "observations": "solar_toolkit.net.observations",
                 "soar": "solar_toolkit.net.soar",
+                "srh": "solar_toolkit.net.srh",
                 "stereo": "solar_toolkit.net.stereo",
                 "suvi": "solar_toolkit.net.suvi",
             },
