@@ -14,6 +14,13 @@ These instructions apply to the public application partition.
 
 ## Boundaries
 
+The runtime tree below defaults to `../Local/`. An explicitly configured
+private root outside the checkout may replace it via `SOLAR_APPS_LOCAL_ROOT`.
+For commands accepting an output directory, validate the resolved destination
+with [the runtime path checks](solar_apps/platform/layout.py) before writing.
+Within the checkout only the ignored `Local/` tree is eligible. Revalidate
+allowed roots at application boundaries, including paths loaded from state.
+
 - Keep reusable scientific calculations in `../Python/solar_toolkit`.
 - Keep application code under `solar_apps` and preserve the dependency rules
   documented in `../ARCHITECTURE.md`.
@@ -32,6 +39,15 @@ These instructions apply to the public application partition.
 - Do not add a virtual-environment, system-Python, or arbitrary-interpreter
   fallback, and never select `solarphysics_backup`.
 - Ensure subprocesses inherit the interpreter selected by the launcher.
+- Register top-level commands and aliases in [the shared CLI router](solar_apps/cli/router.py).
+  Add workflow subcommands to their dispatcher, such as the
+  [radio dispatcher](solar_apps/workflows/radio/dispatcher.py).
+  Keep parsing, presentation and orchestration in Apps. Delegate scientific
+  validation and numerical work to the same library APIs used by Python callers.
+- Keep help and invalid invocations free of configuration and output writes.
+  For SRH downloads, distinguish a remote listing from a verified transfer.
+  Accept an alternate station address only as explicit input. Keep personal
+  paths, actual override addresses and download receipts out of public examples.
 
 ## Verification
 
@@ -41,6 +57,11 @@ These instructions apply to the public application partition.
 - For frontend changes, verify Light, Dark, and Auto modes and shut down every
   supervised preview server before finishing.
 - Do not update snapshots or generated artifacts merely to hide a regression.
+- For command changes, exercise help, invalid arguments and private output
+  handling. Use synthetic fixtures and simulated network responses for
+  offline checks. Record live service checks separately when performed.
+- Follow the [repository PR workflow](../AGENTS.md#pull-requests-and-authorization)
+  for review, merge, branch retention and release permissions.
 
 ## Related documents
 
