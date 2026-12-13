@@ -36,6 +36,26 @@ $Conda = "<miniforge-root>\Scripts\conda.exe"
 - Do not fall back to a virtual environment, system Python, or bare
   `python`/`pip`/`pytest` command.
 
+On macOS, invoke `"<miniforge-root>/bin/conda" run -n solarphysics_env_latest`
+with the same Python arguments. Give each test run a fresh private temporary
+directory.
+
+## Scientific contracts
+
+- Keep calculations in `solar_toolkit`. Preserve public import paths and
+  describe inputs, outputs, units, coordinate frames, time scales, invalid
+  samples, exceptions and input mutation in English API documentation.
+- Require explicit scientific inputs. Convert quantities to the declared
+  units, reject incompatible dimensions and document the units of plain
+  numbers. Use the shared time parser and TAI nanosecond differences or
+  Astropy `TimeDelta` for elapsed time. Preserve native sampling precision.
+- Combine explicit masks, masked arrays and non-finite samples. Preserve
+  missing values and propagate uncertainties where supported. Document any
+  explicit policy for dropping uncertainty or filling display values.
+- Test fixes with a minimal synthetic counterexample and an independently
+  derived expectation. For refactors, compare results within stated tolerances
+  and check units, timestamps, coordinates, masks and input immutability.
+
 ## Codex agent behavior
 
 Use these behavioral guidelines when writing, reviewing, or refactoring code in
@@ -53,13 +73,26 @@ guideline conflicts with them.
 
 ## Branch completion workflow
 
+For public delivery, follow the [repository PR workflow](../AGENTS.md#pull-requests-and-authorization).
+Treat merge, local deletion and remote deletion as separate decisions.
+Ask only about decisions the user has left open. A request to keep a branch
+settles the deletion question.
+
 - If a branch is created while working on this project, do not silently leave it behind at the end of the task.
 - Before finishing, ask the user whether they want to merge the branch into `main` and delete the branch.
 - Do not merge into `main` or delete the branch without the user's explicit confirmation.
+
+The local merge-and-delete sequence below applies only when the user explicitly
+requests both local operations. For a merged PR, fast-forward local `main`
+from the remote and honor the separate branch retention decisions.
+
 - If the user confirms, switch to `main`, merge the work branch, then delete the completed local branch.
 - If a remote branch was pushed, ask for confirmation before deleting the remote branch too.
 
 ## Radio and verification workflow
+
+Both launchers delegate command routing to [the Apps router](../Apps/solar_apps/cli/router.py).
+Register aliases there so Windows and macOS share the same behavior.
 
 - Prefer `solar_toolkit.radio` for new reusable radio-processing imports.
 - Do not add old internal `scripts.*` compatibility modules. Public application
@@ -72,6 +105,13 @@ guideline conflicts with them.
   `tests\test_radio_*.py` files, then broaden only when shared behavior changed.
 - If a broader suite fails, isolate whether the failure is in the changed path
   before treating it as a task blocker.
+- For SRH, match complete same-frequency LCP/RCP samples by their measured
+  UTC times with explicit delay and tolerance. Keep both indices and times.
+  Test shifted indices, missing packets and ambiguous matches.
+- Record the frame time convention and the scans used to solve gains.
+  Distinguish gain calibration from image background subtraction. Check
+  Stokes I/V, WCS and PSF separately. Matching PSFs or a successful WCS
+  round trip alone cannot establish source position or absolute brightness.
 
 ## Cross-repository and presentation routing
 
@@ -91,6 +131,8 @@ guideline conflicts with them.
 - [README.md](README.md) — library boundary, install and verification.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — the library change loop and its checks.
 - [docs/FUNCTION_MAP.md](docs/FUNCTION_MAP.md) — public modules and their input and output contracts.
+- [Scientific foundations](../docs/foundations.md)
+- [SRH observation and imaging guide](../docs/srh-imaging.md)
 - [CHANGELOG.md](CHANGELOG.md) — the dated record of library changes.
 - [../AGENTS.md](../AGENTS.md) — repository-wide source boundary and environment rule.
 - [../ARCHITECTURE.md](../ARCHITECTURE.md) — partitions and the forbidden dependency directions.
