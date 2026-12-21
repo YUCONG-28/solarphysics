@@ -51,3 +51,10 @@ independently when composing an analysis.
 - [docs/library-contributing.md](../../docs/library-contributing.md) — the library change loop and its checks.
 - [Public API](../public_api/README.md) — deterministic smoke checks with no generated files.
 - [SXR](../sxr/README.md) — smoothing, derivatives and plotting over a caller-supplied table.
+
+## Pair synthetic SRH correlations
+
+Run `python examples/radio/srh_response.py` in the same environment. The example
+pairs LCP scans with a displaced RCP clock. It prints mean responses of 0.3 and
+0.4, half differences of 0.1 and −0.2, and a masked third slot. The normalized
+correlations carry no absolute flux calibration.

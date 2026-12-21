@@ -6,6 +6,11 @@
 
 ## Unreleased
 
+- Pair normalized SRH responses by measured scan times and preserve missing
+  samples at their original LCP indices. No absolute flux scale is assumed.
+- Share FITS timing, sight-line geometry and AIA operations across instruments.
+  Gaussian fits, diagnostics, overlays and CSV output keep their existing imports.
+
 - Install the scientific toolkit from the repository root and the optional
   Apps package from its separate project or a matching pair of wheels.
   The [migration guide](docs/migration.md#source-layout) lists source paths,
