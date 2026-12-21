@@ -208,7 +208,7 @@ def build_app(
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle_id):
         raise ValueError("Use a reverse-domain bundle ID")
     repo = Path(__file__).resolve().parents[2]
-    code_roots = [repo / "Apps" / "src", repo / "Python"]
+    code_roots = [repo / "Apps" / "src", repo / "src"]
     config_path = Path(config_path).expanduser().resolve(strict=True)
     output = Path(output).expanduser().resolve()
     read_launch_config(config_path, output=output, code_roots=code_roots)
