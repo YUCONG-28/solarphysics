@@ -6,6 +6,11 @@
 
 ## Unreleased
 
+- Allow Source Map workers to import the renderer before the public workflow.
+  A rendering error now fails the batch after all planned items are attempted.
+  Successful frames remain available. The CLI skips success provenance and the
+  pipeline stops before consuming incomplete diagnostics.
+
 - Pair normalized SRH responses by measured scan times and preserve missing
   samples at their original LCP indices. No absolute flux scale is assumed.
 - Share FITS timing, sight-line geometry and AIA operations across instruments.

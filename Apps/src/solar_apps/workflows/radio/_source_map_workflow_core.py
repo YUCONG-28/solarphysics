@@ -55,7 +55,6 @@ from solar_toolkit.radio.gaussian import (
 )
 from tqdm import tqdm
 
-import solar_apps.workflows.radio.source_map_workflow as _facade  # noqa: E402
 from solar_apps.platform.config import load_script_config
 from solar_apps.workflows.common.image_naming import build_scientific_image_filename
 
@@ -4507,7 +4506,9 @@ def _run_source_map_workflow(user_config=None, *, argv=None):
     else:
         # CONFIG remains a supported legacy facade override. Explicit requests
         # are passed separately and never rebind this compatibility value.
-        cfg = _facade.CONFIG
+        from . import source_map_workflow as facade
+
+        cfg = facade.CONFIG
     return _run_source_map_config(cfg, argv=argv)
 
 
@@ -4556,6 +4557,13 @@ def _apply_source_map_cli_args(cfg: dict, args: argparse.Namespace) -> dict:
             "launch_policy"
         ] = args.drift_launch_policy
     return cfg
+
+
+def _plot_input_label(item):
+    """Keep both filenames visible when a paired RR/LL frame fails."""
+    if isinstance(item, tuple):
+        return " + ".join(os.path.basename(member) for member in item)
+    return os.path.basename(item)
 
 
 def _run_source_map_config(config: dict, *, argv=None):
@@ -4907,10 +4915,14 @@ def _run_source_map_config(config: dict, *, argv=None):
                     tqdm.write(f"[Error] slot {slot_idx}: {e}")
 
     else:
+        # Resolve the public hook after the core has finished loading. This
+        # keeps direct imports and worker imports independent of import order.
+        from . import source_map_workflow as facade
+
         file_plan = list(enumerate(files, start=1))
         if use_parallel and len(files) > 1:
             worker = partial(
-                _facade.plot_single_band,
+                facade.plot_single_band,
                 output_dir=output_dir,
                 cfg=cfg,
                 vmin=vmin,
@@ -4934,14 +4946,14 @@ def _run_source_map_config(config: dict, *, argv=None):
                         try:
                             future.result()
                         except Exception as e:
-                            errors.append((fp, str(e)))
-                            tqdm.write(f"[Error] {os.path.basename(fp)}: {e}")
+                            errors.append((_plot_input_label(fp), str(e)))
+                            tqdm.write(f"[Error] {_plot_input_label(fp)}: {e}")
                         finally:
                             pbar.update(1)
         else:
             for sequence, fp in tqdm(file_plan, desc="Plotting progress", unit="files"):
                 try:
-                    _facade.plot_single_band(
+                    facade.plot_single_band(
                         fp,
                         output_dir,
                         cfg,
@@ -4951,8 +4963,8 @@ def _run_source_map_config(config: dict, *, argv=None):
                         generated_at=batch_generated_at,
                     )
                 except Exception as e:
-                    errors.append((fp, str(e)))
-                    tqdm.write(f"[Error] {os.path.basename(fp)}: {e}")
+                    errors.append((_plot_input_label(fp), str(e)))
+                    tqdm.write(f"[Error] {_plot_input_label(fp)}: {e}")
 
     # ── 7. 汇总 ─────────────────────────────────────────────────
     elapsed = time.time() - t0
@@ -4963,12 +4975,23 @@ def _run_source_map_config(config: dict, *, argv=None):
     if errors:
         print(f"Failed {label} ({len(errors)} items):")
         for item, msg in errors:
-            name = item if mode == "multi_band" else os.path.basename(item)
-            print(f"  {name}: {msg}")
+            print(f"  {item}: {msg}")
+        # A partial run can leave usable images on disk. Propagate the failure
+        # before the CLI records success or the pipeline reads diagnostics.
+        first_item, first_error = errors[0]
+        raise RuntimeError(
+            f"Source-map rendering failed for {len(errors)} of {total} {label}. "
+            f"First failure ({first_item}): {first_error}"
+        )
 
 
 def run_source_map(user_config: dict, *, argv=None) -> int:
-    """Run source-map generation from an explicit event configuration."""
+    """Render the requested source maps without modifying the configuration.
+
+    Return zero on success. If any frame or multi-band slot raises during
+    rendering, finish the remaining work and raise RuntimeError with the
+    failure count and first error. Already rendered images are retained.
+    """
 
     if not isinstance(user_config, dict):
         raise TypeError("user_config must be a dictionary")
