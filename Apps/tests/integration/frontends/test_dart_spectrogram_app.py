@@ -532,6 +532,7 @@ def test_streamlit_app_load_validation_generation_and_downloads(
     monkeypatch.setenv("SOLAR_APPS_LOCAL_ROOT", str(tmp_path / "Local"))
     app_path = (
         Path(__file__).resolve().parents[3]
+        / "src"
         / "solar_apps"
         / "frontends"
         / "radio"

@@ -18,17 +18,18 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from solar_apps.platform.layout import RuntimeLayout
+from solar_apps.platform.environment import launcher_command
+from solar_apps.platform.layout import require_development_root
 
 TOOLKIT_VERSION = "Python/solar_toolkit/_version.py"
-APPS_VERSION = "Apps/solar_apps/_version.py"
+APPS_VERSION = "Apps/src/solar_apps/_version.py"
 CHANGELOG = "Python/CHANGELOG.md"
 
 _VERSION_BUMPS = ("patch", "minor", "major")
 
 
 def _repo_root() -> Path:
-    return RuntimeLayout.discover().repo_root
+    return require_development_root()
 
 
 def _read_version(path: Path) -> str:
@@ -514,7 +515,9 @@ def _publish_release(
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="solar-apps release", description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog=launcher_command("tools release"), description=__doc__
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser(
         "check", help="Read-only version, clean-tree and strict-lock checks (no fetch)."

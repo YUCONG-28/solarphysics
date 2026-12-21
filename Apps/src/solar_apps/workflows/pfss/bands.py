@@ -134,7 +134,7 @@ def main(argv=None, *, prog=None):
                 kind="save_file",
                 default_suffix=".json",
             )
-            output = validate_private_output_path(output, repo_root=layout.repo_root)
+            output = validate_private_output_path(output, repo_root=layout.source_root)
             if output.is_relative_to(bundle):
                 raise ValueError("Output must be outside the completed PFSS bundle")
             if output.exists():

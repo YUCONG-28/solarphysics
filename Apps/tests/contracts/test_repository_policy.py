@@ -10,7 +10,7 @@ import yaml
 
 APPS_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = APPS_ROOT.parent
-APP_PACKAGE = APPS_ROOT / "solar_apps"
+APP_PACKAGE = APPS_ROOT / "src" / "solar_apps"
 PYTHON_PACKAGE = REPO_ROOT / "Python" / "solar_toolkit"
 
 PRIVATE_IGNORE_RULES = {
@@ -94,10 +94,10 @@ def test_public_partition_and_private_runtime_layout_are_explicit() -> None:
 def test_apps_contains_one_fail_closed_public_config_template() -> None:
     templates = sorted(
         path.relative_to(APPS_ROOT).as_posix()
-        for path in (APPS_ROOT / "configs").rglob("*")
+        for path in (APPS_ROOT / "src/solar_apps/configs").rglob("*")
         if path.is_file()
     )
-    assert templates == ["configs/examples/paths.example.yaml"]
+    assert templates == ["src/solar_apps/configs/examples/paths.example.yaml"]
     content = (APPS_ROOT / templates[0]).read_text(encoding="utf-8")
     assert "allowed_roots: []" in content
     assert "Users/" not in content and "Users\\" not in content

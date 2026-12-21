@@ -25,7 +25,7 @@ from solar_apps.frontends.app_v1 import (
 from solar_apps.platform.layout import RuntimeLayout
 
 APPS_ROOT = Path(__file__).resolve().parents[2]
-APP_V1_ROOT = APPS_ROOT / "solar_apps" / "frontends" / "app_v1"
+APP_V1_ROOT = APPS_ROOT / "src" / "solar_apps" / "frontends" / "app_v1"
 
 
 def test_all_twelve_interfaces_have_unique_implementation_phases() -> None:
@@ -97,9 +97,9 @@ def test_pyqt6_is_declared_and_app_v1_has_scoped_gpl_notice() -> None:
     assert {
         "LICENSE",
         "LICENSES/GPL-3.0-only.txt",
-        "solar_apps/frontends/app_v1/LICENSE.md",
-        "solar_apps/ui/media/NOTICE.txt",
-        "solar_apps/ui/media/mediabunny-MPL-2.0.txt",
+        "src/solar_apps/frontends/app_v1/LICENSE.md",
+        "src/solar_apps/ui/media/NOTICE.txt",
+        "src/solar_apps/ui/media/mediabunny-MPL-2.0.txt",
     } <= license_files
     assert (
         (APPS_ROOT / "LICENSES" / "GPL-3.0-only.txt")

@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from solar_apps.platform.layout import RuntimeLayout, validate_private_output_path
+
 __all__ = ["export_native_polarization"]
 
 _STEM = "native_polarization"
@@ -161,6 +163,9 @@ def export_native_polarization(
     from solar_toolkit.radio.cso_extract import extract_native_polarization
 
     destination = Path(output_dir).expanduser().absolute()
+    validate_private_output_path(
+        destination, repo_root=RuntimeLayout.discover().source_root
+    )
     _check_destination(destination)
     arrays, metadata = extract_native_polarization(
         paths,

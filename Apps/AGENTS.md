@@ -12,12 +12,24 @@ and a direct instruction from the user wins over both.
 
 These instructions apply to the public application partition.
 
+## Source and installation paths
+
+The checkout rules below use paths relative to the application package.
+`solar_apps` now lives in `src/solar_apps`, including its
+`configs/examples/paths.example.yaml` resource. Public imports stay unchanged.
+The source launchers require both editable packages in the same worktree.
+Quick and Release operate only on that worktree.
+
+Use `solar-apps` for installed wheels. The checkout's `../Local/` maps to
+the [per-user runtime](README.md#private-paths-and-scientific-configuration)
+in this mode. The same Miniforge, privacy and explicit-path rules apply.
+
 ## Boundaries
 
 The runtime tree below defaults to `../Local/`. An explicitly configured
 private root outside the checkout may replace it via `SOLAR_APPS_LOCAL_ROOT`.
 For commands accepting an output directory, validate the resolved destination
-with [the runtime path checks](solar_apps/platform/layout.py) before writing.
+with [the runtime path checks](src/solar_apps/platform/layout.py) before writing.
 Within the checkout only the ignored `Local/` tree is eligible. Revalidate
 allowed roots at application boundaries, including paths loaded from state.
 
@@ -39,9 +51,9 @@ allowed roots at application boundaries, including paths loaded from state.
 - Do not add a virtual-environment, system-Python, or arbitrary-interpreter
   fallback, and never select `solarphysics_backup`.
 - Ensure subprocesses inherit the interpreter selected by the launcher.
-- Register top-level commands and aliases in [the shared CLI router](solar_apps/cli/router.py).
+- Register top-level commands and aliases in [the shared CLI router](src/solar_apps/cli/router.py).
   Add workflow subcommands to their dispatcher, such as the
-  [radio dispatcher](solar_apps/workflows/radio/dispatcher.py).
+  [radio dispatcher](src/solar_apps/workflows/radio/dispatcher.py).
   Keep parsing, presentation and orchestration in Apps. Delegate scientific
   validation and numerical work to the same library APIs used by Python callers.
 - Keep help and invalid invocations free of configuration and output writes.
@@ -54,6 +66,9 @@ allowed roots at application boundaries, including paths loaded from state.
 - Compile changed Python files, run focused tests, and then run the Apps test
   suite when shared platform, UI, CLI, or workflow behavior changes.
 - Use a unique writable pytest base-temporary directory.
+- Exercise installed wheels away from the checkout in a separate Miniforge
+  environment. Check imports, CLI help, packaged resources, initialization
+  and subprocesses without a source path override.
 - For frontend changes, verify Light, Dark, and Auto modes and shut down every
   supervised preview server before finishing.
 - Do not update snapshots or generated artifacts merely to hide a regression.

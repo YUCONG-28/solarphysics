@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import QApplication
 from .components import RunConfirmationDialog
 from .catalog import MODULES
 
+from solar_apps.platform.environment import launcher_command
 from solar_apps.platform.layout import RuntimeLayout
 from solar_apps.platform.paths import AllowedRootPolicyError, configured_allowed_roots
 
@@ -28,7 +29,7 @@ SMOKE_PREFIX = "APP_V1_SMOKE "
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="Apps/run.ps1 frontend app-v1",
+        prog=launcher_command("frontend app-v1"),
         description="Launch the native Solar Physics App 1.0.",
     )
     parser.add_argument(

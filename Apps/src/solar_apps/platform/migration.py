@@ -255,7 +255,7 @@ def _map_legacy_path(
             "outputs": layout.outputs_dir,
             "tmp": layout.tmp_dir,
             "workspaces": layout.workspaces_dir,
-            "solar_apps": layout.apps_root / "solar_apps",
+            "solar_apps": layout.apps_package,
             "examples": layout.apps_root / "examples",
         }
         target = relative_targets.get(first.casefold())
@@ -268,15 +268,15 @@ def _map_legacy_path(
         (logical_old_root / "outputs", layout.outputs_dir),
         (logical_old_root / "tmp", layout.tmp_dir),
         (logical_old_root / "workspaces", layout.workspaces_dir),
-        (logical_old_root / "solar_apps", layout.apps_root / "solar_apps"),
-        (logical_old_root / "scripts", layout.apps_root / "solar_apps" / "workflows"),
+        (logical_old_root / "solar_apps", layout.apps_package),
+        (logical_old_root / "scripts", layout.apps_package / "workflows"),
         (logical_old_root / "examples", layout.apps_root / "examples"),
         (backup_root / "configs", layout.config_dir),
         (backup_root / "logs", layout.logs_dir),
         (backup_root / "outputs", layout.outputs_dir),
         (backup_root / "tmp", layout.tmp_dir),
-        (backup_root / "solar_apps", layout.apps_root / "solar_apps"),
-        (backup_root / "scripts", layout.apps_root / "solar_apps" / "workflows"),
+        (backup_root / "solar_apps", layout.apps_package),
+        (backup_root / "scripts", layout.apps_package / "workflows"),
         (backup_root / "examples", layout.apps_root / "examples"),
     )
     for old, new in mappings:

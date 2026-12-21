@@ -14,10 +14,34 @@ from solar_apps.platform.environment import (
     inspect_miniforge_runtime,
 )
 from solar_apps.platform.environment_probe import main as probe_main
+from solar_apps.platform.layout import (
+    LOCAL_ROOT_ENV,
+    REPO_ROOT_ENV,
+    toolkit_source_root,
+)
 from solar_apps.platform.processes import (
     PYTHON_EXECUTABLE_ENV,
     miniforge_subprocess_environment,
 )
+
+
+def console_main(argv: list[str] | None = None) -> int:
+    """Run the installed CLI with the current, validated Miniforge interpreter."""
+    try:
+        environment = miniforge_subprocess_environment()
+    except UnsupportedPythonEnvironment as exc:
+        print(f"solar-apps: error: {exc}", file=sys.stderr)
+        return 2
+    # A console invocation has no wrapper-selected checkout. Resolve explicit
+    # relative paths once, before children switch to their working directories.
+    environment.pop(REPO_ROOT_ENV, None)
+    for key in (LOCAL_ROOT_ENV, "SOLAR_APPS_CONFIG", "SOLAR_PHYSICS_CONFIG"):
+        if environment.get(key):
+            environment[key] = str(Path(environment[key]).expanduser().absolute())
+    environment["SOLAR_APPS_LAUNCHER"] = "solar-apps"
+    os.environ.clear()
+    os.environ.update(environment)
+    return cli_main(argv)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -44,11 +68,9 @@ def main(argv: list[str] | None = None) -> int:
 
     workspace = args.workspace_root.expanduser().resolve(strict=True)
     apps_root = workspace / "Apps"
-    python_root = workspace / "Python"
+    python_root = toolkit_source_root(workspace)
     if not apps_root.is_dir() or not python_root.is_dir():
-        raise SystemExit(
-            "Workspace must contain adjacent Apps/ and Python/ directories."
-        )
+        raise SystemExit("Workspace must contain Apps/ and the solar_toolkit sources.")
 
     try:
         runtime = inspect_miniforge_runtime(

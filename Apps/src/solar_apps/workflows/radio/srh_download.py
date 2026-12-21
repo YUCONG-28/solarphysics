@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.dry_run:
         try:
             output = validate_private_output_path(
-                args.output_dir, repo_root=RuntimeLayout.discover().repo_root
+                args.output_dir, repo_root=RuntimeLayout.discover().source_root
             )
         except (OSError, RuntimeError, ValueError) as exc:
             parser.error(str(exc))

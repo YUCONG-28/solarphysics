@@ -67,7 +67,7 @@ BLOCKED_SUFFIXES = {
 ALLOWED_CONFIGS = {
     ".github/workflows/ci.yml",
     ".pre-commit-config.yaml",
-    "Apps/configs/examples/paths.example.yaml",
+    "Apps/src/solar_apps/configs/examples/paths.example.yaml",
     "Apps/environment.miniforge.yml",
     *(
         f"environment/locks/{target}/{name}"
@@ -76,6 +76,7 @@ ALLOWED_CONFIGS = {
     ),
 }
 APP_ASSETS = {
+    "configs/examples/paths.example.yaml",
     "frontends/image_viewer/templates/index.html",
     "frontends/image_viewer/static/style.css",
     "frontends/image_viewer/static/main.js",
@@ -264,7 +265,10 @@ def check_archive(archive: Path, project: str) -> list[str]:
             ):
                 offenders.append("unexpected source package")
     for name, data in members.items():
-        reasons = check_blob(f"{project}/{name}", data)
+        source = f"{project}/{name}"
+        if project == "Apps" and name == prefix + "configs/examples/paths.example.yaml":
+            source = "Apps/src/solar_apps/configs/examples/paths.example.yaml"
+        reasons = check_blob(source, data)
         path = PurePosixPath(name)
         if path.is_absolute() or ".." in path.parts or "\\" in name:
             reasons.append("unsafe archive path")

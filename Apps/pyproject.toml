@@ -13,11 +13,12 @@ license = "MIT AND GPL-3.0-only AND MPL-2.0"
 license-files = [
   "LICENSE",
   "LICENSES/GPL-3.0-only.txt",
-  "solar_apps/frontends/app_v1/LICENSE.md",
-  "solar_apps/ui/media/NOTICE.txt",
-  "solar_apps/ui/media/mediabunny-MPL-2.0.txt",
+  "src/solar_apps/frontends/app_v1/LICENSE.md",
+  "src/solar_apps/ui/media/NOTICE.txt",
+  "src/solar_apps/ui/media/mediabunny-MPL-2.0.txt",
 ]
 dependencies = [
+  "solar-physics-toolkit[quality-ml]>=0.3.0,<0.4",
   "av>=16,<19",
   "Flask>=3.0",
   "openpyxl>=3.1",
@@ -30,6 +31,9 @@ dependencies = [
   "pyqtgraph>=0.13",
   "streamlit>=1.58",
 ]
+
+[project.scripts]
+solar-apps = "solar_apps.launcher:console_main"
 
 [project.optional-dependencies]
 dev = [
@@ -49,11 +53,12 @@ include-package-data = false
 version = {attr = "solar_apps._version.__version__"}
 
 [tool.setuptools.packages.find]
-where = ["."]
+where = ["src"]
 include = ["solar_apps*"]
 
 [tool.setuptools.package-data]
 solar_apps = [
+  "configs/examples/paths.example.yaml",
   "frontends/image_viewer/templates/index.html",
   "frontends/image_viewer/static/style.css",
   "frontends/image_viewer/static/main.js",

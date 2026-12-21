@@ -110,7 +110,7 @@ def test_git_failure_is_fail_closed(tmp_path):
 
 
 def test_configuration_exceptions_do_not_bypass_content_checks():
-    name = "Apps/configs/examples/paths.example.yaml"
+    name = "Apps/src/solar_apps/configs/examples/paths.example.yaml"
     assert policy.check_blob(name, b"allowed_roots: []\n") == []
     assert policy.check_blob("Apps/configs/session.json", b"{}")
     assert policy.check_blob(name, ("root: /" + "home/fictional/data/").encode())

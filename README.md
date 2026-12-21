@@ -91,9 +91,10 @@ interfaces and check software behavior; they are not observational evidence.
 ## Application demonstration
 
 `Apps` provides interfaces and workflow composition around the scientific
-modules. It requires Python 3.14 and editable installs of both source partitions;
-see the [application guide](Apps/README.md) for installation and setup. Start the
-desktop demonstration with:
+modules. Install the application and the compatible toolkit wheels in a
+Python 3.14 Miniforge environment and run `solar-apps frontend app-v1`.
+The [application guide](Apps/README.md) also covers development from a
+checkout with two editable packages. To launch from that checkout, run
 
 ```bash
 ./Apps/run.sh frontend app-v1

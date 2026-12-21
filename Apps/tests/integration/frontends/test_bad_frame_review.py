@@ -953,7 +953,7 @@ def test_all_frame_http_endpoints_are_paginated_and_idempotent(tmp_path: Path) -
 
 
 def test_frontend_is_independent_and_exposes_review_controls() -> None:
-    package = APPS_ROOT / "solar_apps" / "frontends" / "radio_bad_frame_review"
+    package = APPS_ROOT / "src" / "solar_apps" / "frontends" / "radio_bad_frame_review"
     html = (package / "templates" / "index.html").read_text(encoding="utf-8")
     javascript = (package / "static" / "app.js").read_text(encoding="utf-8")
     stylesheet = (package / "static" / "style.css").read_text(encoding="utf-8")

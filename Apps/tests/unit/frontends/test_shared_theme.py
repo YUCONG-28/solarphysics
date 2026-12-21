@@ -71,13 +71,25 @@ def test_plotly_chrome_does_not_change_scientific_trace_values() -> None:
 def test_legacy_browser_state_is_read_only_after_whitelisted_import() -> None:
     apps_root = Path(__file__).resolve().parents[3]
     viewer = (
-        apps_root / "solar_apps" / "frontends" / "image_viewer" / "static" / "main.js"
+        apps_root
+        / "src"
+        / "solar_apps"
+        / "frontends"
+        / "image_viewer"
+        / "static"
+        / "main.js"
     ).read_text(encoding="utf-8")
     radio = (
-        apps_root / "solar_apps" / "frontends" / "workbench" / "static" / "radio.js"
+        apps_root
+        / "src"
+        / "solar_apps"
+        / "frontends"
+        / "workbench"
+        / "static"
+        / "radio.js"
     ).read_text(encoding="utf-8")
     state_client = (
-        apps_root / "solar_apps" / "ui" / "theme_assets" / "state.js"
+        apps_root / "src" / "solar_apps" / "ui" / "theme_assets" / "state.js"
     ).read_text(encoding="utf-8")
 
     assert "localStorage.setItem" not in viewer + radio + state_client

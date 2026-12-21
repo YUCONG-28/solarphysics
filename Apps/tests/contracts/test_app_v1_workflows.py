@@ -36,7 +36,7 @@ from solar_apps.frontends.app_v1.migration import migrate_argv
 from solar_apps.frontends.app_v1.plot_specs import PlotSpec
 from solar_apps.frontends.app_v1.runtime import AppV1RuntimePaths
 
-APP_V1 = Path(__file__).resolve().parents[2] / "solar_apps/frontends/app_v1"
+APP_V1 = Path(__file__).resolve().parents[2] / "src/solar_apps/frontends/app_v1"
 
 
 def test_parameter_schema_builds_deterministic_argv_and_rejects_unknowns() -> None:

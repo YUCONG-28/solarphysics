@@ -72,4 +72,4 @@ MINIFORGE_CONDA="<miniforge-root>/bin/conda"
 - [SRH 下载计划与传输](../Python/solar_toolkit/net/srh.py)
 - [SRH FITS 元数据与偏振扫描配对](../Python/solar_toolkit/radio/srh.py)
 - [SRH 单帧示例](../Python/examples/radio/srh_single_frame.py)
-- [Apps 命令](../Apps/solar_apps/workflows/radio/srh_download.py)
+- [Apps 命令](../Apps/src/solar_apps/workflows/radio/srh_download.py)

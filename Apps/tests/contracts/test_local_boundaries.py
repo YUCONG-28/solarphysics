@@ -18,7 +18,7 @@ from solar_apps.platform.paths.allowed_roots import (
 APPS_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = APPS_ROOT.parent
 PUBLIC_PACKAGE = REPO_ROOT / "Python" / "solar_toolkit"
-PLATFORM_PACKAGE = APPS_ROOT / "solar_apps" / "platform"
+PLATFORM_PACKAGE = APPS_ROOT / "src" / "solar_apps" / "platform"
 
 
 def _imports(path: Path) -> set[str]:

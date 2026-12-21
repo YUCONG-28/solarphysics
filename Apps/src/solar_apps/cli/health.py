@@ -32,7 +32,12 @@ from uuid import uuid4
 
 from solar_apps.frontends.app_v1.catalog import MODULES
 from solar_apps.frontends.catalog import FRONTENDS, FrontendSpec
-from solar_apps.platform.layout import RuntimeLayout
+from solar_apps.platform.environment import launcher_command
+from solar_apps.platform.layout import (
+    RuntimeLayout,
+    source_checkout,
+    validate_private_output_path,
+)
 
 SCHEMA_VERSION = "1.0"
 LEGACY_TOOLKITS = frozenset({"flask", "streamlit"})
@@ -56,12 +61,11 @@ from solar_apps.platform.layout import RuntimeLayout
 
 local = Path(sys.argv[1])
 module = sys.argv[2]
-repo_root = Path(sys.argv[3])
-allowed = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else None
+allowed = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None
 
 application = QApplication(["solar-apps-health-page"])
 layout = RuntimeLayout.discover(
-    repo_root, environ={"SOLAR_APPS_LOCAL_ROOT": str(local)}
+    environ={"SOLAR_APPS_LOCAL_ROOT": str(local)}
 ).ensure()
 composer_roots = (Path(allowed),) if allowed else None
 window = AppV1MainWindow(
@@ -183,7 +187,7 @@ def check_ids() -> tuple[str, ...]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="Apps/run.sh tools health",
+        prog=launcher_command("tools health"),
         description=(
             "Run the offline App health matrix and write an atomic JSON report. "
             "All runtime directories and caches use system temporary space."
@@ -214,6 +218,13 @@ def _subprocess_environment(
     base: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     environment = dict(os.environ if base is None else base)
+    for key in (
+        "SOLAR_APPS_CONFIG",
+        "SOLAR_PHYSICS_CONFIG",
+        "SOLAR_APPS_ALLOWED_ROOTS",
+        "SOLAR_APPS_REPO_ROOT",
+    ):
+        environment.pop(key, None)
     environment.update(
         {
             "QT_QPA_PLATFORM": "offscreen",
@@ -222,6 +233,7 @@ def _subprocess_environment(
             "SUNPY_CONFIGDIR": str(cache_root / "sunpy"),
             "XDG_CACHE_HOME": str(cache_root / "xdg"),
             "PYTHONNOUSERSITE": "1",
+            "PYTHONSAFEPATH": "1",
         }
     )
     return environment
@@ -389,7 +401,6 @@ def _run_page_check(
                 _PAGE_SCRIPT,
                 str(local_root),
                 module_id,
-                str(apps_root.parent),
                 allowed,
             ],
             cwd=apps_root,
@@ -823,6 +834,8 @@ def run_health(
         managed_root = tempfile.TemporaryDirectory(prefix=HEALTH_PREFIX)
         resolved_local = Path(managed_root.name) / "Local"
     try:
+        if apps_root is None and source_checkout() is None:
+            resolved_apps_root = resolved_local
         return _run_health_matrix(
             include_legacy_servers=include_legacy_servers,
             apps_root=resolved_apps_root,
@@ -913,7 +926,14 @@ def _run_health_matrix(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        validate_private_output_path(
+            args.output, repo_root=RuntimeLayout.discover().source_root
+        )
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
     started = now_utc()
     try:
         report = run_health(include_legacy_servers=args.include_legacy_servers)

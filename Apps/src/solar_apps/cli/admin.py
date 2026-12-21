@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import shlex
-import shutil
+from importlib.resources import files
 from pathlib import Path
 
 from solar_apps.platform.layout import RuntimeLayout
@@ -72,34 +72,48 @@ def initialize_runtime(
     layout: RuntimeLayout | None = None,
     force_config: bool = False,
 ) -> tuple[Path, ...]:
-    """Create runtime directories, a safe config, and the compatibility shim."""
+    """Initialize private state without overwriting user files by default.
+
+    Only source installations can migrate legacy settings or create launcher
+    shims. The opt-in reset applies to the config file alone.
+    """
 
     selected = (layout or RuntimeLayout.discover()).ensure()
-    template = selected.apps_root / "configs" / "examples" / "paths.example.yaml"
-    if not template.is_file():
-        raise FileNotFoundError(f"Application config template is missing: {template}")
+    template = (
+        files("solar_apps")
+        .joinpath("configs", "examples", "paths.example.yaml")
+        .read_bytes()
+    )
+    config = selected.config_path
+    if config.is_symlink() or (config.exists() and not config.is_file()):
+        raise ValueError(f"Expected a regular private configuration file: {config}")
     created: list[Path] = []
-    powershell_content, shell_content = _runtime_shims(selected)
-    if not force_config:
+    if not selected.installed and not force_config and not config.exists():
         created.extend(migrate_legacy_state(layout=selected))
-    if force_config or not selected.config_path.exists():
-        shutil.copyfile(template, selected.config_path)
-        created.append(selected.config_path)
-    powershell_shim = selected.local_root / "run.ps1"
-    if (
-        not powershell_shim.exists()
-        or powershell_shim.read_text(encoding="utf-8-sig") != powershell_content
+    if force_config and config.exists():
+        if config.stat().st_nlink > 1:
+            raise ValueError(
+                f"Refusing to replace a linked configuration file: {config}"
+            )
+        config.write_bytes(template)
+        created.append(config)
+    elif not config.exists():
+        with config.open("xb") as stream:
+            stream.write(template)
+        created.append(config)
+    if selected.installed:
+        return tuple(created)
+    for name, content in zip(
+        ("run.ps1", "run.sh"), _runtime_shims(selected), strict=True
     ):
-        powershell_shim.write_text(powershell_content, encoding="utf-8", newline="\n")
-        created.append(powershell_shim)
-    shell_shim = selected.local_root / "run.sh"
-    if (
-        not shell_shim.exists()
-        or shell_shim.read_text(encoding="utf-8") != shell_content
-    ):
-        shell_shim.write_text(shell_content, encoding="utf-8", newline="\n")
-        created.append(shell_shim)
-    shell_shim.chmod(shell_shim.stat().st_mode | 0o111)
+        shim = selected.local_root / name
+        if shim.exists() or shim.is_symlink():
+            continue
+        with shim.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+        if name == "run.sh":
+            shim.chmod(shim.stat().st_mode | 0o111)
+        created.append(shim)
     return tuple(created)
 
 
@@ -112,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         else:  # pragma: no cover - argparse guards this branch
             parser.error(f"Unknown admin command: {args.command}")
             return 2
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         parser.exit(2, f"admin: error: {exc}\n")
     if created:
         print("Initialized Local runtime files:")
