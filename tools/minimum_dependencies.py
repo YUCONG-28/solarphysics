@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def check(*, verify_installed: bool = False) -> None:
     """Reject stale floors or a runtime that did not install those floors."""
-    project = tomllib.loads((ROOT / "Python/pyproject.toml").read_text())["project"]
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     constraints = {}
     for line in (
         (ROOT / "environment/library-minimum-py312.txt").read_text().splitlines()

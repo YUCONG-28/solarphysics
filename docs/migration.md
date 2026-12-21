@@ -1,7 +1,7 @@
 # Migration guide
 
 This guide describes current repository compatibility boundaries. The
-[changelog](../Python/CHANGELOG.md) records historical changes. Version numbers
+[changelog](../CHANGELOG.md) records historical changes. Version numbers
 remain synchronized between the two distributions; documentation cleanup alone
 does not create a release.
 
@@ -28,6 +28,26 @@ Miniforge environment before installing this checkout. Apps continue to use
 Python 3.14. The minimum-dependency CI job verifies direct runtime floors
 separately from the current-dependency matrix.
 
+### Source layout
+
+The library project moved from `Python/` to the repository root. Change
+the installation target from `./Python` to `.` and use `.[dev]` or
+`.[quality-ml]` for extras. Scripts that previously added a checkout to
+`PYTHONPATH` should install the packages in their selected environment.
+The import names `solar_toolkit` and `solar_apps` remain stable.
+
+| Previous location | Current location |
+| --- | --- |
+| `Python/solar_toolkit/` | `src/solar_toolkit/` |
+| `Python/tests/`, `Python/examples/` | `tests/`, `examples/` |
+| `Python/docs/FUNCTION_MAP.md` | [API map](FUNCTION_MAP.md) |
+| `Apps/solar_apps/` | `Apps/src/solar_apps/` |
+
+Reinstall both editable projects together after updating an existing
+checkout. Check the imported modules' `__file__` paths from a different
+directory, including any long-lived notebook kernels after a restart.
+Keep existing private files in place.
+
 ### Package installation boundaries
 
 Create the named Miniforge environment before using a fresh checkout; see the
@@ -46,7 +66,7 @@ refresh is not a new artifact capture or runtime replay. Runtime state,
 observations and outputs stay under ignored `Local/` or private external roots.
 
 Scientific modules remain independent of Apps. Use public imports listed in
-the [API map](../Python/docs/FUNCTION_MAP.md); applications and workflow entry
+the [API map](FUNCTION_MAP.md); applications and workflow entry
 points use `Apps/run.sh` or `Apps/run.ps1` with explicit inputs. No built-in
 research event is supplied.
 
@@ -119,7 +139,7 @@ display compatibility.
 
 ### Output filenames
 
-The [image-naming API](../Python/README.md#scientific-image-filenames) defines a
+The [image-naming API](library.md#scientific-image-filenames) defines a
 contract for workflows that adopt it. Explicit caller filenames remain valid.
 Retained exporters may keep their documented naming, including the AIA/radio
 composite stem and collision suffixes. Do not infer that every directory-only
@@ -263,10 +283,10 @@ instrument calibration or scientific assessment of a result.
 
 ## Related documents
 
-- [Changelog](../Python/CHANGELOG.md) — historical changes.
+- [Changelog](../CHANGELOG.md) — historical changes.
 - [Scientific data contracts](foundations.md) — units, masks, uncertainty, WCS.
-- [API map](../Python/docs/FUNCTION_MAP.md) — public imports.
-- [Image-naming API](../Python/README.md#scientific-image-filenames) — filename
+- [API map](FUNCTION_MAP.md) — public imports.
+- [Image-naming API](library.md#scientific-image-filenames) — filename
   contract.
 - [Environment manual](../environment/README.md) — exact platform replay.
 - [Maintenance workflow](../WORKFLOW_README.md) — commit, review and release

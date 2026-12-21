@@ -13,7 +13,7 @@ documentation change kept the contract.
 `solar_toolkit.time.build_sequence_match_plan` is an independently callable
 library API. Application adapters use the same fixed plan for preview and export;
 using the matcher does not require starting an application. See the
-[synthetic sequence example](../Python/examples/public_api/sequence_matching_example.py)
+[synthetic sequence example](../examples/public_api/sequence_matching_example.py)
 for a complete example that reads no observation files.
 
 The one claim this guide does not support: that a matched row is a coincident

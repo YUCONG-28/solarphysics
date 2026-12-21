@@ -172,7 +172,7 @@ inclusive band the model frequency is compared against.
 ## Verification
 
 Generate a small bundle with the
-[synthetic magnetic example](../Python/examples/public_api/README.md). From the
+[synthetic magnetic example](../examples/public_api/README.md). From the
 repository root on macOS, run:
 
 ```bash

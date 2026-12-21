@@ -22,15 +22,18 @@ the public source partitions.
 | --- | --- |
 | The partition map and the dependency diagram | Command syntax and frontend behaviour: [Apps/README.md](Apps/README.md) |
 | The source/runtime boundary and the `Local/` layout | Scientific contracts and validity: [docs/foundations.md](docs/foundations.md) |
-| Allowed-root and interpreter rules | Library API surface: [Python/README.md](Python/README.md) |
+| Allowed-root and interpreter rules | Library API surface: [docs/library.md](docs/library.md) |
 | The public/private publication boundary | Lock files and replay evidence: [environment/README.md](environment/README.md) |
 
 ## 2. Layout
 
 ```text
 solarphysics/
-|-- Python/             reusable solar_toolkit library
-|-- Apps/               application interfaces and workflow orchestration
+|-- pyproject.toml      scientific library build and development configuration
+|-- src/solar_toolkit/  reusable scientific library
+|-- tests/              scientific contracts and compatibility tests
+|-- examples/           reproducible examples
+|-- Apps/               separate build, src/solar_apps, tests and launchers
 |-- tools/              general maintenance utilities
 |-- docs/               technical guide navigation and methods
 |-- environment/        target-platform artifact locks and replay guidance
@@ -63,9 +66,9 @@ Application dependencies flow in one direction:
 Apps/src/solar_apps/frontends
     |---> solar_apps/ui ------> solar_apps/platform
     |---> solar_apps/workflows -> solar_apps/platform
-    `---> Python/solar_toolkit
+    `---> src/solar_toolkit
 
-Python/solar_toolkit -X-> solar_apps
+src/solar_toolkit -X-> solar_apps
 solar_apps/platform  -X-> frontends or workflows
 ```
 
@@ -121,7 +124,7 @@ are documented once in [Apps/README.md](Apps/README.md).
 
 - [README.md](README.md) — library entry point and capability overview.
 - [Apps/README.md](Apps/README.md) — application commands, frontends, themes, privacy policy.
-- [Python/README.md](Python/README.md) — library boundary, install, and verification.
+- [docs/library.md](docs/library.md) — library boundary, install, and verification.
 - [docs/README.md](docs/README.md) — technical guide index and methods.
 - [environment/README.md](environment/README.md) — platform locks and the exact-environment gate.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — how a change is prepared, verified and submitted.

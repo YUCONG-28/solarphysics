@@ -152,9 +152,9 @@ what makes a later re-check possible.
 
 | Behavior | Implementation |
 | --- | --- |
-| Model and Jacobian | `Python/solar_toolkit/radio/gaussian_models.py` |
-| Background and noise estimation | `Python/solar_toolkit/radio/gaussian_background.py` |
-| Fit driver | `Python/solar_toolkit/radio/gaussian_fit.py` |
-| Diagnostics and flags | `Python/solar_toolkit/radio/gaussian_diagnostics.py` |
-| ROI masks | `Python/solar_toolkit/radio/gaussian_masks.py` |
-| Display overlay | `Python/solar_toolkit/radio/gaussian.py` |
+| Model and Jacobian | `src/solar_toolkit/radio/gaussian_models.py` |
+| Background and noise estimation | `src/solar_toolkit/radio/gaussian_background.py` |
+| Fit driver | `src/solar_toolkit/radio/gaussian_fit.py` |
+| Diagnostics and flags | `src/solar_toolkit/radio/gaussian_diagnostics.py` |
+| ROI masks | `src/solar_toolkit/radio/gaussian_masks.py` |
+| Display overlay | `src/solar_toolkit/radio/gaussian.py` |

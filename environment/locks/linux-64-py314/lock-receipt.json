@@ -2,7 +2,7 @@
   "capture_mode": "read-only-observation-of-installed-environment",
   "conda_artifacts_exact": true,
   "conda_artifacts_sha256": true,
-  "environment_lock_sha256": "cf5aa6632453f576d999cd2c6be06d13b7afda83d4a5938a91849d2c3049a513",
+  "environment_lock_sha256": "4865b3157efede14b8933fb685c68dd1d706bdd89977604a879026eb5221aa0d",
   "implementation": "CPython",
   "local_source_install": "editable-no-deps-no-build-isolation",
   "lock_files": {
@@ -29,7 +29,7 @@
     "Apps/pyproject.toml": [
       "dev"
     ],
-    "Python/pyproject.toml": [
+    "pyproject.toml": [
       "dev",
       "quality-ml"
     ]
@@ -39,8 +39,8 @@
   "source_files": {
     "Apps/environment.miniforge.yml": "59ba9a89638f6cd46f35003f2b455236f2543ff0caab48a90fef70fdf4a540cf",
     "Apps/pyproject.toml": "25d51d78395913b0f4285ea97980745190b6799d25bd767cbc44f8790654e5ff",
-    "Python/pyproject.toml": "ed623eb2792d4a5bd44065b68943fa1ee659da596273abdc8d174e2d3e56a8a6",
-    "tools/environment_lock.py": "d452572fd957c3088f40df3dcc604a6905e5de2efd81b674bcd0c7d9ceb3871b"
+    "pyproject.toml": "fc435f7472a17353981ce25fdf0217c4e3b47832fc7fbc8cfc42adedc2fd7856",
+    "tools/environment_lock.py": "c5dd0d3d29b00090ecae45bb1f2a457798cba5653bce82c10878d066d61d9f6e"
   },
   "target": "linux-64-py314"
 }

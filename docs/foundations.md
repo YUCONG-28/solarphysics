@@ -183,5 +183,5 @@ back through an explicit section read.
 | Map alignment and coverage | `align_maps_to_reference` |
 | FITS array and header read | `read_fits_data_header` |
 
-See the [API map](../Python/docs/FUNCTION_MAP.md) for entry points and the
+See the [API map](FUNCTION_MAP.md) for entry points and the
 [migration guide](migration.md) for changed behavior.

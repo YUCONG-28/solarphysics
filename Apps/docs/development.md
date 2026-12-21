@@ -17,12 +17,12 @@ repository root. Install the development extras in that same environment:
 
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
-& $Conda run -n solarphysics_env_latest python -m pip install -e ".\Python[dev,quality-ml]"
+& $Conda run -n solarphysics_env_latest python -m pip install -e ".[dev,quality-ml]"
 & $Conda run -n solarphysics_env_latest python -m pip install -e ".\Apps[dev]"
 ```
 
 ```bash
-"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m pip install -e "./Python[dev,quality-ml]"
+"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m pip install -e ".[dev,quality-ml]"
 "<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m pip install -e "./Apps[dev]"
 ```
 
@@ -196,4 +196,4 @@ The `tools release` stages are read-only unless `--execute` is supplied
 - [Environment guide](../../environment/README.md) — platform locks and exact replay.
 - [Development workflow](../../WORKFLOW_README.md) — save, update and release procedure.
 - [ARCHITECTURE.md](../../ARCHITECTURE.md) — partitions and the source/runtime boundary.
-- [Library development](../../Python/CONTRIBUTING.md) — checks for the library partition.
+- [Library development](../../docs/library-contributing.md) — checks for the library partition.

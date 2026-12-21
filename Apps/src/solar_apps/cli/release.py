@@ -21,9 +21,9 @@ from pathlib import Path
 from solar_apps.platform.environment import launcher_command
 from solar_apps.platform.layout import require_development_root
 
-TOOLKIT_VERSION = "Python/solar_toolkit/_version.py"
+TOOLKIT_VERSION = "src/solar_toolkit/_version.py"
 APPS_VERSION = "Apps/src/solar_apps/_version.py"
-CHANGELOG = "Python/CHANGELOG.md"
+CHANGELOG = "CHANGELOG.md"
 
 _VERSION_BUMPS = ("patch", "minor", "major")
 

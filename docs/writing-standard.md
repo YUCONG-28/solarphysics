@@ -19,9 +19,9 @@ how far a revision may rewrite the body.
 | Class | Purpose | Documents |
 | --- | --- | --- |
 | **S** scientific method | Explain how an observation is read, matched, fitted or compared, and what the result does and does not prove | `docs/time_matching.md`, `docs/foundations.md`, `docs/magnetic_models.md`, `docs/radio_comparison.md`, `docs/aia_radio_composite.md` |
-| **C** architecture and contract | Explain ownership, boundaries, dependency direction, interfaces | `README.md`, `README.en.md`, `README.zh-CN.md`, `ARCHITECTURE.md`, `Apps/README.md`, `Apps/docs/architecture.md`, `Python/README.md`, `Python/docs/FUNCTION_MAP.md`, `environment/README.md` |
-| **P** operating procedure | Explain how a person runs a routine, delivers a change, or recovers | `WORKFLOW_README.md`, `CONTRIBUTING.md`, `CONTRIBUTING.en.md`, `CONTRIBUTING.zh-CN.md`, `Python/CONTRIBUTING.md`, `Apps/docs/development.md`, `docs/migration.md`, example READMEs |
-| **H** historical record | Preserve a dated decision, release, or audit as evidence | `Python/CHANGELOG.md`, `LICENSING.md` |
+| **C** architecture and contract | Explain ownership, boundaries, dependency direction, interfaces | `README.md`, `README.en.md`, `README.zh-CN.md`, `ARCHITECTURE.md`, `Apps/README.md`, `Apps/docs/architecture.md`, `docs/library.md`, `docs/FUNCTION_MAP.md`, `environment/README.md` |
+| **P** operating procedure | Explain how a person runs a routine, delivers a change, or recovers | `WORKFLOW_README.md`, `CONTRIBUTING.md`, `CONTRIBUTING.en.md`, `CONTRIBUTING.zh-CN.md`, `docs/library-contributing.md`, `Apps/docs/development.md`, `docs/migration.md`, example READMEs |
+| **H** historical record | Preserve a dated decision, release, or audit as evidence | `CHANGELOG.md`, `LICENSING.md` |
 
 Also governed, with a shortened skeleton: the four `AGENTS.md` files,
 `Apps/tests/fixtures/README.md`, and `.github` templates. `LICENSE` files are
@@ -125,7 +125,7 @@ Headings with known inbound references — do not rename:
 | `README.en.md` | the same five previous anchors, each reachable as `README.md#<anchor>` |
 | `CONTRIBUTING.md` | `prepare-the-environment`, `submit-a-reproducible-change`, `public-content-boundary`, 中文 `贡献指南`, `准备环境`, `提交可复现的修改`, `公开内容边界` |
 | `Apps/README.md` | `install` |
-| `Python/README.md` | `install`, `scientific-image-filenames`, `verify` |
+| `docs/library.md` | `install`, `scientific-image-filenames`, `verify` |
 | `docs/aia_radio_composite.md` | `输出格式` |
 | `docs/migration.md` | `scientific-input-validation` |
 
@@ -142,10 +142,10 @@ Bilingual rules:
 
 | File | Asserted content |
 | --- | --- |
-| `README.md`, `README.zh-CN.md` | start with `# Solar Physics Toolkit`; contain `(Python/README.md)` before `(Apps/README.md)`; contain `solarphysics_env_latest`; contain `create -n solarphysics_env_latest -c conda-forge python=3.14 pip`; no legacy distribution wording and no historical publication-manifest marker |
+| `README.md`, `README.zh-CN.md` | start with `# Solar Physics Toolkit`; contain `(docs/library.md)` before `(Apps/README.md)`; contain `solarphysics_env_latest`; contain `create -n solarphysics_env_latest -c conda-forge python=3.14 pip`; no legacy distribution wording and no historical publication-manifest marker |
 | `Apps/README.md` + `Apps/docs/architecture.md` + `Apps/docs/development.md` | together contain `solarphysics_env_latest`, `solarphysics_env`, `Python 3.14`, `run.sh`, `run.ps1`, `frontend app-v1`, `app-v1-preview`, `--config-file`, `paths.local.yaml`, `Local/`, `Auto`, `Light`, `Dark`, `.spapp.json`, `.spflow.json`, `MPL-2.0` |
-| `docs/README.md` | links `../Python/README.md`, `../Python/docs/FUNCTION_MAP.md`, `../Apps/README.md`, `../CONTRIBUTING.md`, `../CONTRIBUTING.zh-CN.md`, `../environment/README.md`, `../Python/CHANGELOG.md`, `../LICENSING.md`, `../CITATION.cff`, `radio_comparison.md`, `time_matching.md`, `aia_radio_composite.md`, `migration.md` |
-| `LICENSING.md` | links `LICENSE`, `Python/LICENSE`, `Apps/LICENSE`, `Apps/src/solar_apps/frontends/app_v1/LICENSE.md`, `Apps/LICENSES/GPL-3.0-only.txt`, `Apps/src/solar_apps/ui/media/NOTICE.txt` |
+| `docs/README.md` | links `../docs/library.md`, `../docs/FUNCTION_MAP.md`, `../Apps/README.md`, `../CONTRIBUTING.md`, `../CONTRIBUTING.zh-CN.md`, `../environment/README.md`, `../CHANGELOG.md`, `../LICENSING.md`, `../CITATION.cff`, `radio_comparison.md`, `time_matching.md`, `aia_radio_composite.md`, `migration.md` |
+| `LICENSING.md` | links `LICENSE`, `src/LICENSE`, `Apps/LICENSE`, `Apps/src/solar_apps/frontends/app_v1/LICENSE.md`, `Apps/LICENSES/GPL-3.0-only.txt`, `Apps/src/solar_apps/ui/media/NOTICE.txt` |
 | all tracked Markdown | no drive-letter repository or toolchain path, no drive-letter user-profile path other than an explicit `<user>` or `<username>` placeholder, no private mail address, no historical publication-manifest filename pair, no test-count phrase |
 
 If a required string conflicts with the new structure, keep the string, add a

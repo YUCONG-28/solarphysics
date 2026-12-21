@@ -14,6 +14,9 @@ These instructions apply to the public application partition.
 
 ## Source and installation paths
 
+The original library path `../Python/solar_toolkit` below now maps to
+`../src/solar_toolkit`. Install the library from the repository root.
+
 The checkout rules below use paths relative to the application package.
 `solar_apps` now lives in `src/solar_apps`, including its
 `configs/examples/paths.example.yaml` resource. Public imports stay unchanged.

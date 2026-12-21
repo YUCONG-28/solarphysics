@@ -34,7 +34,7 @@ folder does not replace Git history; keep `.git` out of two-way file sync.
 ### Check and commit selected files
 
 Run the tests relevant to the change, then broaden validation when shared
-behavior changes. The [library](Python/CONTRIBUTING.md) and
+behavior changes. The [library](docs/library-contributing.md) and
 [Apps](Apps/docs/development.md) guides describe their checks. Development uses
 Miniforge `solarphysics_env_latest`; each test or build run needs its own private
 output directory.
@@ -126,8 +126,8 @@ through a read-only lookup and requires a readable `origin` remote.
 ./Apps/run.sh tools release prepare --bump patch --note "<release-note>" --execute
 ```
 
-Execution updates only `Python/solar_toolkit/_version.py`,
-`Apps/src/solar_apps/_version.py` and `Python/CHANGELOG.md`. It does not commit,
+Execution updates only `src/solar_toolkit/_version.py`,
+`Apps/src/solar_apps/_version.py` and `CHANGELOG.md`. It does not commit,
 create a tag, push or create a GitHub Release. Review and validate those files,
 then use the normal save/push pull-request workflow. The old
 `tools release run --bump ... --note ...` spelling remains an alias for

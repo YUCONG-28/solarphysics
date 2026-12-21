@@ -55,7 +55,7 @@ LOCAL_DISTRIBUTIONS = {
 }
 SOURCE_PROFILES = {
     "Apps/pyproject.toml": ("dev",),
-    "Python/pyproject.toml": ("dev", "quality-ml"),
+    "pyproject.toml": ("dev", "quality-ml"),
 }
 MARKER_KEYS = (
     "implementation_name",
@@ -273,7 +273,7 @@ def _freeze_to_pins(freeze: str, conda_distributions: set[str]) -> dict[str, str
                 local_path = None
             if local_path is not None and local_path.expanduser().resolve() in {
                 (REPO_ROOT / "Apps").resolve(),
-                (REPO_ROOT / "Python").resolve(),
+                REPO_ROOT.resolve(),
             }:
                 continue
             raise LockError(f"unrecognized editable distribution in pip freeze: {line}")
@@ -307,7 +307,7 @@ def _validate_editable_projects(
     if not isinstance(payload, list):
         raise LockError("pip editable inventory is not a JSON list")
     expected_locations = {
-        canonicalize_name("solar-physics-toolkit"): (REPO_ROOT / "Python").resolve(),
+        canonicalize_name("solar-physics-toolkit"): REPO_ROOT.resolve(),
         canonicalize_name("solarphysics-apps"): (REPO_ROOT / "Apps").resolve(),
     }
     observed: dict[str, Path] = {}
@@ -415,11 +415,9 @@ def _validate_source_constraints(
         # The toolkit is installed from this checkout, never from the
         # external artifact lock. Check its version and requested extras.
         if name == "solar-physics-toolkit":
-            if not requirement.extras.issubset(
-                SOURCE_PROFILES["Python/pyproject.toml"]
-            ):
+            if not requirement.extras.issubset(SOURCE_PROFILES["pyproject.toml"]):
                 raise LockError("toolkit extras missing from lock profile")
-            module = REPO_ROOT / "Python/solar_toolkit/_version.py"
+            module = REPO_ROOT / "src/solar_toolkit/_version.py"
             assignments = [
                 node.value
                 for node in ast.parse(module.read_text(encoding="utf-8")).body

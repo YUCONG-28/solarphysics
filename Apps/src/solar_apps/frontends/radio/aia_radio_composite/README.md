@@ -57,7 +57,7 @@ frontends/radio/aia_radio_composite/app.py
     |---> application.py ------> models/ and adapters/
     |---> rendering/ ----------> in-memory values only
 
-Python/solar_toolkit         -X-> solar_apps
+src/solar_toolkit         -X-> solar_apps
 frontends/radio/aia_radio_composite -X-> FITS files opened from `rendering/`
 ```
 

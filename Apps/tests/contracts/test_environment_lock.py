@@ -107,9 +107,9 @@ def test_library_python_floor_matches_minimum_ci_and_needs_no_toml_backport(
 ) -> None:
     from packaging.specifiers import SpecifierSet
 
-    project = lock_module.tomllib.loads(
-        (REPO_ROOT / "Python/pyproject.toml").read_text()
-    )["project"]
+    project = lock_module.tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())[
+        "project"
+    ]
     supported = SpecifierSet(project["requires-python"])
     assert "3.12" in supported and "3.11" not in supported
     assert "tomli" not in {item.name for item in lock_module._source_requirements()}
@@ -139,7 +139,7 @@ def test_pep660_editables_accept_only_this_reviewed_checkout(lock_module) -> Non
     payload = (
         "["
         f'{{"name":"solar-physics-toolkit","editable_project_location":'
-        f'"{(REPO_ROOT / "Python").as_posix()}"}},'
+        f'"{REPO_ROOT.as_posix()}"}},'
         f'{{"name":"solarphysics-apps","editable_project_location":'
         f'"{(REPO_ROOT / "Apps").as_posix()}"}}'
         "]"
@@ -160,7 +160,7 @@ def test_pep660_editables_accept_only_this_reviewed_checkout(lock_module) -> Non
 def test_freeze_parser_ignores_only_known_local_editable_paths(lock_module) -> None:
     freeze = "\n".join(
         (
-            f"-e {(REPO_ROOT / 'Python').as_posix()}",
+            f"-e {REPO_ROOT.as_posix()}",
             f"-e file://{(REPO_ROOT / 'Apps').as_posix()}",
             "numpy==2.5.1",
         )
@@ -188,7 +188,7 @@ quality-ml = []
 """
     for relative, text in (
         ("Apps/pyproject.toml", project),
-        ("Python/pyproject.toml", project),
+        ("pyproject.toml", project),
         ("Apps/environment.miniforge.yml", "name: synthetic\n"),
         ("tools/environment_lock.py", "# synthetic source\n"),
     ):
@@ -421,7 +421,7 @@ def test_refresh_sources_validates_every_target_before_writing(
     elif failure == "platform":
         receipt["platform"] = "linux-64"
     elif failure == "constraints":
-        project_path = module.REPO_ROOT / "Python" / "pyproject.toml"
+        project_path = module.REPO_ROOT / "pyproject.toml"
         project_path.write_text(
             project_path.read_text(encoding="utf-8").replace("numpy>=1", "numpy>=2"),
             encoding="utf-8",

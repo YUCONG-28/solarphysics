@@ -9,7 +9,7 @@ vocabulary is in [docs/terminology](../docs/terminology.md), document classes in
 [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 `Apps` contains application adapters and workflow orchestration for the reusable
-[`solar_toolkit`](../Python/README.md) library. Use the library to compose your
+[`solar_toolkit`](../docs/library.md) library. Use the library to compose your
 own analysis; the interfaces demonstrate ways to connect those APIs. Supply
 scientific inputs and parameters explicitly, and keep observations, configuration,
 state and generated products in private storage.
@@ -18,7 +18,7 @@ state and generated products in private storage.
 
 | Owned here | Belongs elsewhere |
 | --- | --- |
-| Application adapters, command routing and compatibility aliases (`src/solar_apps/cli`) | Reusable scientific calculations in the [library guide](../Python/README.md) |
+| Application adapters, command routing and compatibility aliases (`src/solar_apps/cli`) | Reusable scientific calculations in the [library guide](../docs/library.md) |
 | Composed AIA, HMI, radio, PFSS, visualization, data, net and X-ray workflows (`src/solar_apps/workflows`) | The partition map and dependency diagram in [ARCHITECTURE.md](../ARCHITECTURE.md) |
 | Runtime layout, allowed roots, state and process supervision (`src/solar_apps/platform`) | Environment artifacts and replay evidence in the [environment guide](../environment/README.md) |
 | Frontend interfaces, themes and framework adapters (`src/solar_apps/ui`, `src/solar_apps/frontends`) | Checks, builds, health reports and release stages in [Apps development](docs/development.md) |
@@ -110,7 +110,7 @@ Windows:
 $env:SOLAR_MINIFORGE_ROOT = "<miniforge-root>"
 $Conda = Join-Path $env:SOLAR_MINIFORGE_ROOT "Scripts\conda.exe"
 & $Conda env create -n solarphysics_env_latest -f .\Apps\environment.miniforge.yml
-& $Conda run -n solarphysics_env_latest python -m pip install -e ".\Python[quality-ml]"
+& $Conda run -n solarphysics_env_latest python -m pip install -e ".[quality-ml]"
 & $Conda run -n solarphysics_env_latest python -m pip install -e .\Apps
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Apps\run.ps1 admin init
 ```
@@ -121,12 +121,12 @@ macOS:
 export SOLAR_MINIFORGE_ROOT="<miniforge-root>"
 MINIFORGE_CONDA="$SOLAR_MINIFORGE_ROOT/bin/conda"
 "$MINIFORGE_CONDA" env create -n solarphysics_env_latest -f Apps/environment.miniforge.yml
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e "./Python[quality-ml]"
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e ".[quality-ml]"
 "$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e ./Apps
 ./Apps/run.sh admin init
 ```
 
-Keep both `./Python` and `./Apps` installed in editable mode from the same
+Keep both `.` and `./Apps` installed in editable mode from the same
 worktree. The source launchers verify both imports. Use `env update` in place
 of `env create` only when you intend to update an existing environment.
 
@@ -262,7 +262,7 @@ inputs. See the [command and coordinate guide](../docs/magnetic_models.md).
 The PFSS viewer opens with `frontend app-v1 --module pfss`. Computing a result
 uses `workflow pfss` and separate optional dependencies. A visible-disk LOS
 magnetogram is not a global radial boundary; follow the
-[PFSS scientific contract](../Python/solar_toolkit/modeling/pfss/README.md).
+[PFSS scientific contract](../src/solar_toolkit/modeling/pfss/README.md).
 For composite input formats and controls, see the
 [AIA/radio guide](../docs/aia_radio_composite.md).
 
@@ -327,7 +327,7 @@ by its publisher. Preserve these component notices when redistributing code.
 
 - [Apps architecture](docs/architecture.md) — interface ownership, formats, display contracts and compatibility entry points.
 - [Apps development](docs/development.md) — environment, checks, health reports and release stages.
-- [Library guide](../Python/README.md) — the reusable `solar_toolkit` surface.
+- [Library guide](../docs/library.md) — the reusable `solar_toolkit` surface.
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — partitions, dependency directions and the source/runtime boundary.
 - [Environment guide](../environment/README.md) — platform locks and exact-environment replay.
 - [Synthetic examples](examples/README.md) — deterministic examples that compose these services.
