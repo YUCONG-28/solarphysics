@@ -80,8 +80,8 @@ print(nearest_time_index(target, samples))  # 0
 
 ## 应用展示
 
-`Apps` 提供科学模块的界面适配和工作流组合。应用层需要 Python 3.14，
-并以可编辑方式安装两个源码分区；安装与运行方法见 [应用说明](Apps/README.md)。桌面展示入口：
+`Apps` 提供科学模块的界面适配和工作流组合。在 Python 3.14 的 Miniforge 环境中安装应用与科学库的配套 wheel 后，可运行 `solar-apps frontend app-v1`。
+[应用说明](Apps/README.md)也介绍了两个包的可编辑安装方式。从源码启动桌面应用时运行以下命令。
 
 ```bash
 ./Apps/run.sh frontend app-v1

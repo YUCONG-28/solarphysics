@@ -33,10 +33,11 @@ separately from the current-dependency matrix.
 Create the named Miniforge environment before using a fresh checkout; see the
 [library setup](../README.md#start-with-the-library). The scientific library
 keeps the `solar-physics-toolkit` distribution name, `solar_toolkit` import
-namespace and Python 3.12 minimum. Apps requires Python 3.14 and editable source
-installs of both `Python` and `Apps`; Apps wheel checks validate contents rather
-than a standalone deployment. Scientific-library wheel installation is checked
-independently of Apps. Source builds require setuptools 77 or later for SPDX
+namespace and Python 3.12 minimum. Apps requires Python 3.14 in Miniforge.
+Install the matching wheels together to use `solar-apps` outside the checkout.
+Developers can keep both packages editable in the same checkout and continue
+using the shell and PowerShell launchers. See the [Apps guide](../Apps/README.md#install).
+Source builds require setuptools 77 or later for SPDX
 license metadata.
 
 The source specifications resolve version ranges. For exact platform replay,

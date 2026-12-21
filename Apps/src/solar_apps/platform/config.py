@@ -38,8 +38,8 @@ def load_script_config(
 ) -> dict[str, Any]:
     """Load optional YAML overrides for one script.
 
-    The repository ships only ``Apps/configs/examples/paths.example.yaml``.
-    ``solar_apps admin init`` copies it into the ignored runtime configuration,
+    The package ships only ``configs/examples/paths.example.yaml``.
+    ``solar-apps admin init`` copies it into the private runtime configuration,
     or callers can set ``SOLAR_APPS_CONFIG``. Missing files and missing script
     sections leave defaults unchanged.
     """

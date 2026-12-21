@@ -24,11 +24,12 @@ the dependency direction and public-source boundary.
 
 ## 2. Layout
 
-The package tree:
+The `solar_apps` import maps to the following source tree.
 
 ```text
-solar_apps/
+Apps/src/solar_apps/
 |-- cli/          command routing and compatibility aliases
+|-- configs/      packaged empty-root template
 |-- platform/     runtime layout, configuration, state, paths, processes
 |-- ui/           theme and Web, Streamlit, Qt, and media adapters
 |-- frontends/    native demonstration and retained compatibility interfaces
@@ -65,9 +66,12 @@ execution and optional backends are separate from viewer availability.
 
 ### Private formats
 
-`RuntimeLayout` resolves runtime directories under `Local/` or an explicitly
-configured external root. Directory validation precedes creation and rejects
-resolved destinations in public source. Machine path authorization and private
+`RuntimeLayout` identifies an editable checkout from the imported package.
+The checkout uses `Local/` by default. An installed wheel uses a
+[per-user runtime](../README.md#private-paths-and-scientific-configuration)
+as its working directory. Both accept an explicit `SOLAR_APPS_LOCAL_ROOT`.
+Directory validation precedes creation and rejects resolved destinations
+in public source and installed packages. Machine path authorization and private
 scientific configuration are separate inputs. Production code must not inject
 paths into `sys.path` or discover roots using fixed parent indexes.
 
@@ -184,9 +188,9 @@ exchanged through one coordinator and a rebuildable private SQLite index.
 
 1. Dependency direction is one-way: `solar_toolkit` never imports `solar_apps`,
    and `solar_apps/platform` imports neither a frontend nor a workflow.
-2. `RuntimeLayout` resolves runtime directories under `Local/` or an explicitly
-   configured external root. Directory validation precedes creation and rejects
-   a resolved destination in public source.
+2. `RuntimeLayout` resolves and validates each private destination before
+   creation. Inside a checkout, only `Local/` is eligible. An installed
+   command must work without the checkout or its launchers.
 3. Machine path authorization and private scientific configuration remain
    separate inputs. Neither one supplies the other.
 4. Production code must not inject paths into `sys.path` or discover roots using

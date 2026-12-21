@@ -94,7 +94,7 @@ def test_shared_native_dialog_client_keeps_cancel_empty_and_deduplicates_windows
     None
 ):
     source = (
-        APPS_ROOT / "solar_apps" / "ui" / "media" / "native_path_dialog.js"
+        APPS_ROOT / "src" / "solar_apps" / "ui" / "media" / "native_path_dialog.js"
     ).read_text(encoding="utf-8")
     assert 'payload.status === "selected" ? (payload.paths || []) : []' in source
     assert 'replace(/\\//g, "\\\\")' in source
@@ -105,10 +105,10 @@ def test_shared_native_dialog_client_keeps_cancel_empty_and_deduplicates_windows
 @pytest.mark.parametrize(
     "relative_path",
     [
-        "solar_apps/frontends/workbench/static/main.js",
-        "solar_apps/frontends/workbench/static/radio.js",
-        "solar_apps/frontends/image_viewer/static/main.js",
-        "solar_apps/frontends/radio/source_map/static/app.js",
+        "src/solar_apps/frontends/workbench/static/main.js",
+        "src/solar_apps/frontends/workbench/static/radio.js",
+        "src/solar_apps/frontends/image_viewer/static/main.js",
+        "src/solar_apps/frontends/radio/source_map/static/app.js",
     ],
 )
 def test_flask_path_buttons_use_native_selection_without_automatic_browser_fallback(
@@ -127,6 +127,7 @@ def test_flask_path_buttons_use_native_selection_without_automatic_browser_fallb
 def test_bad_frame_review_root_picker_uses_shared_native_directory_contract() -> None:
     source = (
         APPS_ROOT
+        / "src"
         / "solar_apps"
         / "frontends"
         / "radio_bad_frame_review"

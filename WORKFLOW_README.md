@@ -127,7 +127,7 @@ through a read-only lookup and requires a readable `origin` remote.
 ```
 
 Execution updates only `Python/solar_toolkit/_version.py`,
-`Apps/solar_apps/_version.py` and `Python/CHANGELOG.md`. It does not commit,
+`Apps/src/solar_apps/_version.py` and `Python/CHANGELOG.md`. It does not commit,
 create a tag, push or create a GitHub Release. Review and validate those files,
 then use the normal save/push pull-request workflow. The old
 `tools release run --bump ... --note ...` spelling remains an alias for

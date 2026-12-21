@@ -233,17 +233,17 @@ jobs:
       - name: Compile Apps sources and tests
         run: |
           conda run --no-capture-output -n solarphysics_env_latest `
-            python -m compileall -q Apps\solar_apps Apps\tests
+            python -m compileall -q Apps\src\solar_apps Apps\tests
 
       - name: Run Apps Ruff checks
         run: |
           conda run --no-capture-output -n solarphysics_env_latest `
-            python -m ruff check Apps\solar_apps Apps\tests
+            python -m ruff check Apps\src\solar_apps Apps\tests
 
       - name: Check Apps formatting
         run: |
           conda run --no-capture-output -n solarphysics_env_latest `
-            python -m black --check Apps\solar_apps Apps\tests
+            python -m black --check Apps\src\solar_apps Apps\tests
 
       - name: Run Apps tests and repository contracts
         run: |
@@ -292,6 +292,24 @@ jobs:
             python tools/public_source_policy.py
           conda run --no-capture-output -n solarphysics_env_latest `
             python tools/build_distributions.py --project Apps --output-dir "$env:RUNNER_TEMP/apps-distributions"
+
+      - name: Install and verify both rebuilt wheels outside the checkout
+        run: |
+          $env:SOLAR_MINIFORGE_ROOT = $env:CONDA
+          conda run --no-capture-output -n solarphysics_env_latest `
+            python tools/build_distributions.py --project Python --output-dir "$env:RUNNER_TEMP/library-distributions"
+          if ($LASTEXITCODE -ne 0) { throw "Library distribution rebuild failed" }
+          Set-Location -LiteralPath $env:RUNNER_TEMP
+          $wheels = @(Get-ChildItem -File -Path "library-distributions/rebuilt/*.whl", "apps-distributions/rebuilt/*.whl" | Select-Object -ExpandProperty FullName)
+          if ($wheels.Count -ne 2) { throw "Expected one rebuilt wheel for each package" }
+          conda run --no-capture-output -n solarphysics_env_latest `
+            python -I -m pip install --no-index --no-deps --force-reinstall @wheels
+          if ($LASTEXITCODE -ne 0) { throw "Wheel installation failed" }
+          conda run --no-capture-output -n solarphysics_env_latest python -I -m pip check
+          if ($LASTEXITCODE -ne 0) { throw "Installed dependencies are inconsistent" }
+          conda run --no-capture-output -n solarphysics_env_latest `
+            python -I "$env:GITHUB_WORKSPACE/tools/installed_apps_smoke.py" --output "$env:RUNNER_TEMP/apps-wheel-smoke"
+          if ($LASTEXITCODE -ne 0) { throw "Installed Apps smoke test failed" }
 
   apps-macos-miniforge:
     name: Apps (macOS arm64 Miniforge)
@@ -343,11 +361,11 @@ jobs:
       - name: Compile, lint, format-check, and test Apps
         run: |
           conda run --no-capture-output -n solarphysics_env_latest \
-            python -m compileall -q Apps/solar_apps Apps/tests
+            python -m compileall -q Apps/src/solar_apps Apps/tests
           conda run --no-capture-output -n solarphysics_env_latest \
-            python -m ruff check Apps/solar_apps Apps/tests
+            python -m ruff check Apps/src/solar_apps Apps/tests
           conda run --no-capture-output -n solarphysics_env_latest \
-            python -m black --check Apps/solar_apps Apps/tests
+            python -m black --check Apps/src/solar_apps Apps/tests
           conda run --no-capture-output -n solarphysics_env_latest \
             python -m pytest Apps/tests -ra \
               --basetemp Local/tmp/pytest-apps-macos-ci
@@ -381,3 +399,17 @@ jobs:
             python tools/public_source_policy.py
           conda run --no-capture-output -n solarphysics_env_latest \
             python tools/build_distributions.py --project Apps --output-dir "$RUNNER_TEMP/apps-distributions"
+
+      - name: Install and verify both rebuilt wheels outside the checkout
+        run: |
+          set -euo pipefail
+          export SOLAR_MINIFORGE_ROOT="$CONDA"
+          conda run --no-capture-output -n solarphysics_env_latest \
+            python tools/build_distributions.py --project Python --output-dir "$RUNNER_TEMP/library-distributions"
+          cd "$RUNNER_TEMP"
+          conda run --no-capture-output -n solarphysics_env_latest \
+            python -I -m pip install --no-index --no-deps --force-reinstall \
+              library-distributions/rebuilt/*.whl apps-distributions/rebuilt/*.whl
+          conda run --no-capture-output -n solarphysics_env_latest python -I -m pip check
+          conda run --no-capture-output -n solarphysics_env_latest \
+            python -I "$GITHUB_WORKSPACE/tools/installed_apps_smoke.py" --output "$RUNNER_TEMP/apps-wheel-smoke"

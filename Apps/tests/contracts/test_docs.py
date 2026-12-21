@@ -180,9 +180,9 @@ def test_package_and_citation_metadata_identify_the_same_current_author() -> Non
         "LICENSE",
         "Python/LICENSE",
         "Apps/LICENSE",
-        "Apps/solar_apps/frontends/app_v1/LICENSE.md",
+        "Apps/src/solar_apps/frontends/app_v1/LICENSE.md",
         "Apps/LICENSES/GPL-3.0-only.txt",
-        "Apps/solar_apps/ui/media/NOTICE.txt",
+        "Apps/src/solar_apps/ui/media/NOTICE.txt",
     } <= set(_links(scope))
 
 

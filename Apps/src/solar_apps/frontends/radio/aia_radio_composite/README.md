@@ -6,8 +6,8 @@ stay in `solar_toolkit`.
 
 Reader: anyone running or changing `aia-radio-composite`. Input formats,
 controls and output files are owned by the
-[AIA/radio usage guide](../../../../../docs/aia_radio_composite.md); the selection
-rules by the [time matching guide](../../../../../docs/time_matching.md).
+[AIA/radio usage guide](../../../../../../docs/aia_radio_composite.md); the selection
+rules by the [time matching guide](../../../../../../docs/time_matching.md).
 
 `aia-radio-composite` is a retained Streamlit adapter that composes existing
 AIA, radio, ROI and spectrum APIs. It displays AIA panels with radio Gaussian
@@ -24,9 +24,9 @@ instead of discarding an output row.
 | Owned here | Belongs elsewhere |
 | --- | --- |
 | Streamlit controls, UI state and allowed-root path selection (`app.py`) | Gaussian fitting, AIA and radio FITS readers, radio ROI masks, DART and CSO readers: `solar_toolkit` |
-| Request validation, adapter orchestration and exports (`application.py`) | Parent-child nearest selection, full-coverage constraints and accumulated time differences: [time matching guide](../../../../../docs/time_matching.md) |
-| Logical image streams and the fixed preview/video plan (`sequence.py`) | Machine path authorization: the `solar_apps` platform services described in the [Apps architecture](../../../../docs/architecture.md) |
-| Plotly interaction and static composition from in-memory values (`rendering/`) | Input formats, controls and output files: [AIA/radio usage guide](../../../../../docs/aia_radio_composite.md) |
+| Request validation, adapter orchestration and exports (`application.py`) | Parent-child nearest selection, full-coverage constraints and accumulated time differences: [time matching guide](../../../../../../docs/time_matching.md) |
+| Logical image streams and the fixed preview/video plan (`sequence.py`) | Machine path authorization: the `solar_apps` platform services described in the [Apps architecture](../../../../../docs/architecture.md) |
+| Plotly interaction and static composition from in-memory values (`rendering/`) | Input formats, controls and output files: [AIA/radio usage guide](../../../../../../docs/aia_radio_composite.md) |
 | Request, result, time-alignment and normalized spectrum contracts (`models/`) | Process launch and Miniforge selection: `Apps/run.sh` or `Apps/run.ps1` |
 
 This package does not implement Gaussian fitting, AIA or Radio FITS readers,
@@ -68,7 +68,7 @@ and rendering; `solar_toolkit` remains independent of this frontend.
 
 The adapter runs in the Miniforge `solarphysics_env_latest` environment with
 Python 3.14, after both source partitions are installed as described in the
-[Apps guide](../../../../README.md#install). Start it from the repository root
+[Apps guide](../../../../../README.md#install). Start it from the repository root
 with `./Apps/run.sh frontend aia-radio-composite` on macOS, or the same command
 through `Apps/run.ps1` on Windows, then supply the data and output directories as
 arguments.
@@ -79,7 +79,7 @@ inputs: allowed roots decide which directories may be read, and the AIA
 wavelengths, radio frequencies, UTC windows and ROI parameters remain caller
 supplied. A run is verified by inspecting the private products below the
 configured output directory; the file set and columns are listed in the
-[AIA/radio usage guide](../../../../../docs/aia_radio_composite.md).
+[AIA/radio usage guide](../../../../../../docs/aia_radio_composite.md).
 
 ## 5. Rules that must not be violated
 
@@ -96,7 +96,7 @@ configured output directory; the file set and columns are listed in the
 
 ## 6. Related documents
 
-- [Apps guide](../../../../README.md) — installation, the command hierarchy and the runtime boundary.
-- [AIA/radio usage guide](../../../../../docs/aia_radio_composite.md) — input formats, controls and output files.
-- [Time matching guide](../../../../../docs/time_matching.md) — defines parent-child nearest selection, full-coverage constraints and accumulated output-relative time differences.
-- [Apps architecture](../../../../docs/architecture.md) — interface ownership, compatibility entry points and display contracts.
+- [Apps guide](../../../../../README.md) — installation, the command hierarchy and the runtime boundary.
+- [AIA/radio usage guide](../../../../../../docs/aia_radio_composite.md) — input formats, controls and output files.
+- [Time matching guide](../../../../../../docs/time_matching.md) — defines parent-child nearest selection, full-coverage constraints and accumulated output-relative time differences.
+- [Apps architecture](../../../../../docs/architecture.md) — interface ownership, compatibility entry points and display contracts.

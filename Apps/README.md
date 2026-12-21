@@ -18,20 +18,20 @@ state and generated products in private storage.
 
 | Owned here | Belongs elsewhere |
 | --- | --- |
-| Application adapters, command routing and compatibility aliases (`solar_apps/cli`) | Reusable scientific calculations: [library guide](../Python/README.md) |
-| Composed AIA, HMI, radio, PFSS, visualization, data, net and X-ray workflows (`solar_apps/workflows`) | The partition map and the dependency diagram: [ARCHITECTURE.md](../ARCHITECTURE.md) |
-| Runtime layout, allowed roots, state and process supervision (`solar_apps/platform`) | Environment artifacts and replay evidence: [environment guide](../environment/README.md) |
-| Frontend interfaces, themes and framework adapters (`solar_apps/ui`, `solar_apps/frontends`) | Checks, builds, health reports and release stages: [Apps development](docs/development.md) |
+| Application adapters, command routing and compatibility aliases (`src/solar_apps/cli`) | Reusable scientific calculations in the [library guide](../Python/README.md) |
+| Composed AIA, HMI, radio, PFSS, visualization, data, net and X-ray workflows (`src/solar_apps/workflows`) | The partition map and dependency diagram in [ARCHITECTURE.md](../ARCHITECTURE.md) |
+| Runtime layout, allowed roots, state and process supervision (`src/solar_apps/platform`) | Environment artifacts and replay evidence in the [environment guide](../environment/README.md) |
+| Frontend interfaces, themes and framework adapters (`src/solar_apps/ui`, `src/solar_apps/frontends`) | Checks, builds, health reports and release stages in [Apps development](docs/development.md) |
 | Installation commands, launcher options and the runtime failure modes of this partition | Scientific methods and their validity: [technical guides](../docs/README.md) |
 
 ## 2. Layout
 
 | Path | Role |
 | --- | --- |
-| `Apps/run.ps1`, `Apps/run.sh` | Public launchers; the only supported entry points |
+| `Apps/run.ps1`, `Apps/run.sh` | Developer launchers for verified editable installs |
 | `Apps/environment.miniforge.yml` | Source specification for the primary environment |
-| `Apps/configs/examples/paths.example.yaml` | The only public configuration template; fail-closed |
-| `Apps/solar_apps/` | `cli`, `platform`, `ui`, `frontends` and `workflows` packages |
+| `Apps/src/solar_apps/configs/examples/paths.example.yaml` | Packaged template with no authorized data roots |
+| `Apps/src/solar_apps/` | `cli`, `platform`, `ui`, `frontends` and `workflows` packages |
 | `Apps/examples/` | Deterministic synthetic examples |
 | `Apps/tests/` | Contract, unit, integration, frontend and UI suites |
 | `Apps/docs/` | The architecture and development guides |
@@ -59,9 +59,9 @@ below; inspect their help for allowed-root, host, port and browser options.
 
 ## 3. Dependency directions
 
-The application layer depends on the library; the library never depends on the
-application layer. Frontends reach shared behaviour through `solar_apps/ui`,
-`solar_apps/workflows` and `solar_apps/platform`, and `solar_apps/platform`
+The application layer depends on the library. The library runs independently.
+Frontends reach shared behaviour through `solar_apps.ui`,
+`solar_apps.workflows` and `solar_apps.platform`, and `solar_apps.platform`
 never imports a concrete frontend or workflow. The diagram, and the two
 `-X->` arrows that are forbidden, are owned by
 [ARCHITECTURE.md](../ARCHITECTURE.md).
@@ -70,11 +70,36 @@ never imports a concrete frontend or workflow. The diagram, and the two
 
 ### Install
 
-Apps require Python 3.14, Miniforge, and `solarphysics_env_latest`. The public
-launchers are `Apps/run.ps1` on Windows and `Apps/run.sh` on macOS. The
-`solarphysics_env` environment is available only for an explicitly selected
-compatibility check. The launchers do not fall back to system Python or a
-virtual environment.
+Apps require Python 3.14 in the Miniforge environment `solarphysics_env_latest`.
+Reserve `solarphysics_env` for an explicitly selected compatibility check.
+All launchers validate the interpreter and use it for child processes.
+Choose one of the two installation modes per environment. If the named
+environment already exists, inspect it first and skip the creation command.
+
+#### Install from wheels
+
+Use this mode to run the application without a source checkout. From a
+Miniforge prompt on Windows or macOS, replace the two placeholders with
+paths to compatible local wheel files for `solar-physics-toolkit` and
+`solarphysics-apps`. Apps declares its library dependency including the
+`quality-ml` extra. Pip resolves the remaining dependencies.
+
+```bash
+conda create -n solarphysics_env_latest -c conda-forge python=3.14 pip
+conda run -n solarphysics_env_latest python -m pip install "<toolkit-wheel>" "<apps-wheel>"
+conda run -n solarphysics_env_latest python -m pip check
+conda run -n solarphysics_env_latest solar-apps --help
+conda run -n solarphysics_env_latest solar-apps workflow radio cso --help
+conda run -n solarphysics_env_latest solar-apps admin init
+```
+
+With the environment activated, run `solar-apps frontend app-v1` to open
+the native interface. Configure private paths before opening observations.
+Use `solar-apps tools health --output "<private-directory>/health.json"`
+for an offline report. The `tools quick` and `tools release` commands
+require a development worktree.
+
+#### Develop from a source checkout
 
 Run the following commands from the repository root after replacing
 `<miniforge-root>` with your Miniforge installation directory.
@@ -101,11 +126,9 @@ MINIFORGE_CONDA="$SOLAR_MINIFORGE_ROOT/bin/conda"
 ./Apps/run.sh admin init
 ```
 
-These are source-checkout installs: both `./Python` and `./Apps` must remain
-installed in editable mode. Apps wheels are inspected for package contents;
-standalone wheel installation is not a supported application deployment path.
-If the named environment already exists, inspect it first; use `env update`
-in place of `env create` only when you intend to update that environment.
+Keep both `./Python` and `./Apps` installed in editable mode from the same
+worktree. The source launchers verify both imports. Use `env update` in place
+of `env create` only when you intend to update an existing environment.
 
 The installation commands resolve dependency ranges for development. For
 hash-verified platform dependencies, follow the [environment guide](../environment/README.md).
@@ -120,11 +143,21 @@ processes inherit the selected Miniforge interpreter.
 
 ### Private paths and scientific configuration
 
-`admin init` creates the ignored runtime directories, copies
-[`paths.example.yaml`](configs/examples/paths.example.yaml) to
-`Local/configs/paths.local.yaml`, and creates private launcher forwarders.
-The template has an empty `apps.allowed_roots` list. Add the absolute data and
-output directories that this machine should allow:
+`admin init` creates a private runtime and copies the packaged
+[`paths.example.yaml`](src/solar_apps/configs/examples/paths.example.yaml)
+to `configs/paths.local.yaml` there. Running it again preserves existing files.
+Only `admin init --force-config` explicitly resets the private configuration.
+Set `SOLAR_APPS_LOCAL_ROOT` before initialization to override the defaults.
+
+| Installation | Default runtime |
+| --- | --- |
+| Editable checkout | The ignored `Local/` at the repository root |
+| Wheels on Windows | `%LOCALAPPDATA%\solarphysics\Local` |
+| Wheels on macOS | `~/Library/Application Support/solarphysics/Local` |
+| Wheels on Linux | `$XDG_DATA_HOME/solarphysics/Local`, defaulting to `~/.local/share/solarphysics/Local` |
+
+The template has an empty `apps.allowed_roots` list. Add the absolute
+directories this machine should allow.
 
 ```yaml
 apps:
@@ -146,7 +179,7 @@ Keep runtime files under `Local/` or outside the repository. Set
 destinations before creating files, including symbolic links and each example's
 derived output files.
 
-`admin init` also creates launchers in the selected runtime. These launchers
+In a source checkout, `admin init` also creates launchers in the selected runtime. These launchers
 retain that runtime selection and resolve the source checkout relative to it,
 so moving their containing workspace together preserves the entry points.
 Windows runtimes on a different volume use an absolute checkout path instead.
@@ -183,16 +216,17 @@ imaging.
 
 ### Commands
 
-The command hierarchy is:
+The installed command supports four groups.
 
 ```text
-Apps/run.ps1 frontend <frontend-id> [arguments]
-Apps/run.ps1 workflow <domain> [command] [arguments]
-Apps/run.ps1 admin <command> [arguments]
-Apps/run.ps1 tools <command> [arguments]
+solar-apps frontend <frontend-id> [arguments]
+solar-apps workflow <domain> [command] [arguments]
+solar-apps admin <command> [arguments]
+solar-apps tools <command> [arguments]
 ```
 
-Use `./Apps/run.sh` with the same arguments on macOS. Workflow domains are
+For a checkout use `Apps/run.ps1` on Windows or `./Apps/run.sh` on macOS
+with the same arguments. Workflow domains are
 `aia`, `radio`, `hmi`, `net`, `data`, `visualization`, `xray-dem`, `pfss`
 and `nlfff`.
 Run a group or command with `--help` to inspect its options. In particular,
@@ -252,7 +286,7 @@ settings and cache signatures are described in the architecture guide.
 | Runtime has not been initialized | Run the launcher's explicit `admin init` step before starting a frontend. |
 | A path control is disabled | Configure allowed roots and confirm that the requested path exists inside them. |
 | Scientific configuration is missing | Supply the selected workflow's explicit inputs or private configuration. |
-| An optional import fails | Install both source partitions in the selected environment and inspect the command's dependency requirements. |
+| An optional import fails | Check both package versions and inspect the selected command's optional dependencies. |
 | A browser port remains occupied | Stop the previous supervising process before restarting. |
 
 ## 5. Rules that must not be violated
@@ -263,13 +297,13 @@ technical documentation and required notices belong in the public tree; keep
 observations, machine paths, state, logs, workspaces and generated products
 private.
 
-1. `Apps/run.ps1` and `Apps/run.sh` are the only public entry points; there is no
-   system-Python, virtual-environment or arbitrary-interpreter fallback.
+1. `solar-apps`, `Apps/run.ps1` and `Apps/run.sh` require Miniforge. They never
+   fall back to system Python, a virtual environment or an arbitrary interpreter.
 2. `solarphysics_env_latest` is the development environment. `solarphysics_env`
    exists only for an explicitly selected compatibility check.
-3. Both source partitions stay installed in editable mode; standalone Apps wheel
-   installation is not a supported deployment path.
-4. `configs/examples/paths.example.yaml` is the only public configuration
+3. Source launchers require both editable packages from the same worktree.
+   Verify the two installed wheels outside that checkout in a separate environment.
+4. `src/solar_apps/configs/examples/paths.example.yaml` is the only public configuration
    template, and it ships fail-closed with an empty allowed-root list.
 5. Machine configuration and runtime files live in `Local/configs/paths.local.yaml`
    and below `Local/`, or in an explicitly configured external private runtime
@@ -285,7 +319,7 @@ private.
 
 The complete [repository license scope](../LICENSING.md) lists component
 exceptions. General Apps source is [MIT](LICENSE); App 1.0 source is
-[GPL-3.0-only](solar_apps/frontends/app_v1/LICENSE.md). The bundled Mediabunny
+[GPL-3.0-only](src/solar_apps/frontends/app_v1/LICENSE.md). The bundled Mediabunny
 asset is MPL-2.0 and includes its license and notice. PyQt6 is separately licensed
 by its publisher. Preserve these component notices when redistributing code.
 

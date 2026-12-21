@@ -42,9 +42,9 @@ Windows:
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
 $PytestTemp = Join-Path ".\Local\tmp" ("pytest-apps-" + [guid]::NewGuid().ToString("N"))
-& $Conda run -n solarphysics_env_latest python -m compileall -q Apps/solar_apps Apps/tests Apps/examples
-& $Conda run -n solarphysics_env_latest python -m ruff check Apps/solar_apps Apps/tests Apps/examples
-& $Conda run -n solarphysics_env_latest python -m black --check Apps/solar_apps Apps/tests Apps/examples
+& $Conda run -n solarphysics_env_latest python -m compileall -q Apps/src/solar_apps Apps/tests Apps/examples
+& $Conda run -n solarphysics_env_latest python -m ruff check Apps/src/solar_apps Apps/tests Apps/examples
+& $Conda run -n solarphysics_env_latest python -m black --check Apps/src/solar_apps Apps/tests Apps/examples
 & $Conda run -n solarphysics_env_latest python -m pytest Apps/tests --basetemp $PytestTemp
 ```
 
@@ -52,9 +52,9 @@ macOS:
 
 ```bash
 pytest_tmp="Local/tmp/pytest-apps-$(date +%s)-$$"
-"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m compileall -q Apps/solar_apps Apps/tests Apps/examples
-"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m ruff check Apps/solar_apps Apps/tests Apps/examples
-"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m black --check Apps/solar_apps Apps/tests Apps/examples
+"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m compileall -q Apps/src/solar_apps Apps/tests Apps/examples
+"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m ruff check Apps/src/solar_apps Apps/tests Apps/examples
+"<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m black --check Apps/src/solar_apps Apps/tests Apps/examples
 "<miniforge-root>/bin/conda" run -n solarphysics_env_latest python -m pytest Apps/tests --basetemp "$pytest_tmp"
 ```
 
@@ -98,8 +98,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Apps\run.ps1 tools hea
 
 ## Submit a reproducible change
 
-The optional `tools quick` and `tools release` commands expose repository
-maintenance operations. Inspect their help and use the
+The optional `tools quick` and `tools release` commands require a Git worktree
+matching the imported source. A wheel installation can display their help
+but cannot operate on a checkout. Inspect their help and use the
 [development workflow](../../WORKFLOW_README.md) for save, update and release
 procedures. `release prepare` creates version changes for a normal pull
 request; `release publish` validates and publishes an explicitly selected merged
@@ -122,10 +123,20 @@ Hold a change to these boundaries:
   resources are explicitly listed in `Apps/pyproject.toml`; update that list
   and the distribution boundary checks together when a resource changes.
 
-Apps uses editable installs of both source partitions from the checkout.
-Distribution builds check source archives, package resources and license
-contents; they do not establish a standalone Apps wheel deployment. Library
-wheel installation is tested separately.
+### Verify wheel installation
+
+Check source archives, package resources and license contents during the
+distribution build. Then [install both wheels](../README.md#install-from-wheels)
+in a separate Miniforge environment with the supported name. Leave the
+development environment bound to its original checkout.
+
+Run outside the repository with `PYTHONPATH` unset and a fresh private
+`SOLAR_APPS_LOCAL_ROOT`. Verify the two imported packages are under the
+selected environment and that help and invalid commands leave the runtime
+absent. Run `solar-apps admin init` twice and verify the empty-root template,
+preservation of local edits, and absence of checkout launchers. Run the
+offline health matrix and a synthetic workflow so resource loading and
+child processes are exercised as well. Keep logs and outputs private.
 
 The public-source policy, package-content checks and contribution workflow are
 shared with the repository. Do not publish raw operation history or execution
@@ -134,7 +145,7 @@ receipts in documentation.
 ## Conflict and rollback
 
 The `tools release` stages are read-only unless `--execute` is supplied
-(`Apps/solar_apps/cli/release.py`), so every stage is inspected before it acts:
+(`Apps/src/solar_apps/cli/release.py`), so every stage is inspected before it acts:
 
 - A version change: run the stage, read the preview, and repeat the same command
   with `--execute` only when the preview matches the intention. A preview that is

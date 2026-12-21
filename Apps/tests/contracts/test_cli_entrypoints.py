@@ -179,9 +179,9 @@ def test_admin_init_creates_only_private_runtime_contract(tmp_path: Path) -> Non
     assert layout.config_path in created
     assert (local / "run.ps1") in created
     assert (local / "run.sh") in created
-    assert layout.config_path.read_text(encoding="utf-8") == template.read_text(
-        encoding="utf-8"
-    )
+    assert layout.config_path.read_text(encoding="utf-8") == (
+        APPS_ROOT / "src/solar_apps/configs/examples/paths.example.yaml"
+    ).read_text(encoding="utf-8")
     for directory in (
         layout.state_dir,
         layout.workspaces_dir,
@@ -207,9 +207,9 @@ def test_launcher_has_no_arbitrary_python_or_path_fallback() -> None:
     assert "solarphysics_env_latest" in shell_text
     assert "solarphysics_backup" not in shell_text
     assert ".venv" not in shell_text
-    probe = (APPS_ROOT / "solar_apps" / "platform" / "environment_probe.py").read_text(
-        encoding="utf-8"
-    )
+    probe = (
+        APPS_ROOT / "src" / "solar_apps" / "platform" / "environment_probe.py"
+    ).read_text(encoding="utf-8")
     assert "solarphysics-apps" in probe
     assert "solar-physics-toolkit" in probe
     assert "solar_apps.launcher" in text

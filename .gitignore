@@ -42,6 +42,7 @@ __pycache__/
 /Apps/build/
 /Apps/dist/
 /Apps/*.egg-info/
+/Apps/src/*.egg-info/
 /Apps/**/__pycache__/
 /Apps/**/.coverage
 /Apps/**/htmlcov/

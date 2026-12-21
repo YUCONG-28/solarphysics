@@ -44,6 +44,7 @@ def test_readme_records_scientific_ownership_boundaries() -> None:
 
     package_root = (
         Path(__file__).resolve().parents[3]
+        / "src"
         / "solar_apps"
         / "frontends"
         / "radio"

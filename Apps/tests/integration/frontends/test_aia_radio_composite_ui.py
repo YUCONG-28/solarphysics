@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 def _app_path() -> Path:
     return (
         Path(__file__).resolve().parents[3]
+        / "src"
         / "solar_apps"
         / "frontends"
         / "radio"

@@ -64,6 +64,8 @@ def miniforge_subprocess_environment(
     env[PYTHON_EXECUTABLE_ENV] = str(runtime.executable)
     env["SOLAR_APPS_ENVIRONMENT"] = runtime.environment_name
     env["PYTHONNOUSERSITE"] = "1"
+    # Never import a namesake package from an observation or output directory.
+    env["PYTHONSAFEPATH"] = "1"
     return env
 
 

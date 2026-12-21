@@ -150,8 +150,8 @@ smoothness is not evidence.
 
 | Behavior | Implementation |
 | --- | --- |
-| Workflow entry point and panel assembly | `Apps/solar_apps/workflows/radio/muser_preview.py` |
+| Workflow entry point and panel assembly | `Apps/src/solar_apps/workflows/radio/muser_preview.py` |
 | MUSER readers and plane metadata | `Python/solar_toolkit/radio/muser.py` |
 | Frame matching and comparison | `Python/solar_toolkit/radio/muser_comparison.py` |
 | Relative-background spectrum display | `Python/solar_toolkit/radio/spectrum_display.py` |
-| Dispatcher alias | `Apps/solar_apps/workflows/radio/dispatcher.py` (`muser-preview`) |
+| Dispatcher alias | `Apps/src/solar_apps/workflows/radio/dispatcher.py` (`muser-preview`) |

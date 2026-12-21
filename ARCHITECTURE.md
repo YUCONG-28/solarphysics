@@ -50,12 +50,17 @@ Local/
 `-- tmp/
 ```
 
+The installed `solar-apps` entry point resolves a per-user runtime instead.
+The [application guide](Apps/README.md#private-paths-and-scientific-configuration)
+describes overrides. Neither startup mode writes into an installed package.
+Git maintenance requires a development checkout.
+
 ## 3. Dependency directions
 
 Application dependencies flow in one direction:
 
 ```text
-Apps/solar_apps/frontends
+Apps/src/solar_apps/frontends
     |---> solar_apps/ui ------> solar_apps/platform
     |---> solar_apps/workflows -> solar_apps/platform
     `---> Python/solar_toolkit
@@ -92,8 +97,8 @@ are documented once in [Apps/README.md](Apps/README.md).
    paths, saved UI state, logs, model artifacts, generated figures, or migration
    evidence.
 2. The only committed machine-path configuration is the fail-closed example at
-   `Apps/configs/examples/paths.example.yaml`.
-3. `Local/` stays ignored in full; every runtime file is created below it.
+   `Apps/src/solar_apps/configs/examples/paths.example.yaml`.
+3. `Local/` stays ignored in full. Installed Apps use a private per-user runtime.
 4. Allowed roots are revalidated whenever they cross an application boundary.
    Remembered paths are convenience state, never authorization.
 5. Runtime outputs must resolve under `Local/` or outside the repository; allowed

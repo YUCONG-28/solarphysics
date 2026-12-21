@@ -12,7 +12,9 @@ from solar_apps.workflows.radio.configs import DEFAULT_CONFIG_NAME
 from solar_toolkit.radio import quicklook as python_quicklook
 
 APPS_ROOT = Path(__file__).resolve().parents[3]
-QUICKLOOK_PATH = APPS_ROOT / "solar_apps" / "workflows" / "radio" / "quicklook.py"
+QUICKLOOK_PATH = (
+    APPS_ROOT / "src" / "solar_apps" / "workflows" / "radio" / "quicklook.py"
+)
 
 
 def test_facade_re_exports_python_science_identities() -> None:

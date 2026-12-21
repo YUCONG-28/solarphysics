@@ -1,0 +1,7 @@
+# `solar-apps admin init` copies this template to the private runtime.
+# In configs/paths.local.yaml, list only the absolute data/output directories
+# approved for this machine. An empty list intentionally fails closed.
+
+apps:
+  runtime_layout_version: 2
+  allowed_roots: []

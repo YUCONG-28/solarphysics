@@ -11,7 +11,7 @@
 `aia-radio-composite` 是保留的本地 Streamlit 适配界面，用于组合已有 API：
 AIA 波段图与射电 Gaussian overlay、射电源 ROI 多频曲线，以及同一 UTC 轴的
 DART 或 CSO dynamic spectrum。科学读取、拟合和提取由 `solar_toolkit` 提供；
-[包内说明](../Apps/solar_apps/frontends/radio/aia_radio_composite/README.md)
+[包内说明](../Apps/src/solar_apps/frontends/radio/aia_radio_composite/README.md)
 列出实现边界。
 
 本文不支持的单一断言：合成图或显示控件本身构成一次科学测量。
@@ -27,7 +27,7 @@ DART 或 CSO dynamic spectrum。科学读取、拟合和提取由 `solar_toolkit
 不覆盖：
 
 - 科学读取、拟合与提取：由 `solar_toolkit` 提供，
-  [包内说明](../Apps/solar_apps/frontends/radio/aia_radio_composite/README.md)
+  [包内说明](../Apps/src/solar_apps/frontends/radio/aia_radio_composite/README.md)
   列出实现边界。
 - 路径授权之外的访问：未配置时路径访问不会自动放开，见[验证](#验证)。
 - 对结果本身的科学判定：本文只描述软件行为。
@@ -214,5 +214,5 @@ CSV 还保留源字段，如 `obs_time`、`freq_mhz`、偏振、文件路径、c
 | 启动与路径授权 | `Apps/run.sh frontend aia-radio-composite`、`Apps/run.ps1`、`--allowed-roots` |
 | AIA 索引与背景 | `scan_aia_folder`、`read_aia_background`、`find_nearest_aia` |
 | 射电配对、坐标、拟合与质量判定 | `solar_toolkit` 现有 API |
-| 流量与频谱提取 | `solar_toolkit` 现有 API，见[包内说明](../Apps/solar_apps/frontends/radio/aia_radio_composite/README.md) |
+| 流量与频谱提取 | `solar_toolkit` 现有 API，见[包内说明](../Apps/src/solar_apps/frontends/radio/aia_radio_composite/README.md) |
 | 组合产物 | **Generate synchronized composite**、**Generate MP4 video** |

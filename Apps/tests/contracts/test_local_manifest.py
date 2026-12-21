@@ -35,7 +35,9 @@ def test_apps_contains_no_private_snapshot_or_machine_data() -> None:
 
 
 def test_only_one_public_machine_config_template_exists() -> None:
-    templates = sorted((APPS_ROOT / "configs" / "examples").glob("*.yaml"))
+    templates = sorted(
+        (APPS_ROOT / "src/solar_apps/configs" / "examples").glob("*.yaml")
+    )
     assert [path.name for path in templates] == ["paths.example.yaml"]
     text = templates[0].read_text(encoding="utf-8-sig")
     assert "allowed_roots: []" in text
@@ -47,5 +49,5 @@ def test_package_metadata_includes_frontend_and_notice_assets() -> None:
     assert "**/*" not in metadata
     assert '"ui/media/mediabunny-1.50.8.cjs"' in metadata
     assert '"frontends/image_viewer/templates/index.html"' in metadata
-    assert "[project.scripts]" not in metadata
-    assert list((APPS_ROOT / "solar_apps").rglob("NOTICE.txt"))
+    assert 'solar-apps = "solar_apps.launcher:console_main"' in metadata
+    assert list((APPS_ROOT / "src" / "solar_apps").rglob("NOTICE.txt"))

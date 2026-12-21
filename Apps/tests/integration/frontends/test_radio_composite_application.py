@@ -611,6 +611,7 @@ def test_streamlit_page_loads_in_auto_light_and_dark_modes(
     monkeypatch.setenv("SOLAR_APPS_LOCAL_ROOT", str(tmp_path / "Local"))
     app_path = (
         Path(__file__).resolve().parents[3]
+        / "src"
         / "solar_apps"
         / "frontends"
         / "radio"

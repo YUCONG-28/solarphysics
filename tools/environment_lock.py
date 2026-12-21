@@ -18,6 +18,7 @@ It does not capture or replay an environment.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -411,7 +412,28 @@ def _validate_source_constraints(
         ):
             continue
         name = canonicalize_name(requirement.name)
-        version = pins.get(name)
+        # The toolkit is installed from this checkout, never from the
+        # external artifact lock. Check its version and requested extras.
+        if name == "solar-physics-toolkit":
+            if not requirement.extras.issubset(
+                SOURCE_PROFILES["Python/pyproject.toml"]
+            ):
+                raise LockError("toolkit extras missing from lock profile")
+            module = REPO_ROOT / "Python/solar_toolkit/_version.py"
+            assignments = [
+                node.value
+                for node in ast.parse(module.read_text(encoding="utf-8")).body
+                if isinstance(node, ast.Assign)
+                and any(
+                    isinstance(target, ast.Name) and target.id == "__version__"
+                    for target in node.targets
+                )
+            ]
+            if len(assignments) != 1 or requirement.url:
+                raise LockError("expected one local toolkit version")
+            version = ast.literal_eval(assignments[0])
+        else:
+            version = pins.get(name)
         if version is None:
             missing.append(requirement.name)
         elif requirement.specifier and Version(version) not in requirement.specifier:

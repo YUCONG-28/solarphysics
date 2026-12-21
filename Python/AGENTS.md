@@ -91,7 +91,7 @@ from the remote and honor the separate branch retention decisions.
 
 ## Radio and verification workflow
 
-Both launchers delegate command routing to [the Apps router](../Apps/solar_apps/cli/router.py).
+Both launchers delegate command routing to [the Apps router](../Apps/src/solar_apps/cli/router.py).
 Register aliases there so Windows and macOS share the same behavior.
 
 - Prefer `solar_toolkit.radio` for new reusable radio-processing imports.

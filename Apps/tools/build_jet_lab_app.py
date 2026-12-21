@@ -45,13 +45,13 @@ def read_launch_config(path, *, output=None, code_roots=()):
     if any(not r.is_dir() or r == Path(r.anchor) for r in roots):
         raise ValueError("Allow specific directories, not a filesystem root")
     repo = (
-        Path(code_roots[0]).resolve().parent
+        Path(code_roots[0]).resolve().parents[1]
         if code_roots
         else Path(__file__).resolve().parents[2]
     )
     # Use the same fail-closed policy as the GUI CLI: a workspace ancestor is
     # too broad even when it contains all requested input and runtime paths.
-    sys.path.insert(0, str(repo / "Apps"))
+    sys.path.insert(0, str(repo / "Apps" / "src"))
     try:
         from solar_apps.platform.paths.allowed_roots import normalize_allowed_roots
 
@@ -208,7 +208,7 @@ def build_app(
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle_id):
         raise ValueError("Use a reverse-domain bundle ID")
     repo = Path(__file__).resolve().parents[2]
-    code_roots = [repo / "Apps", repo / "Python"]
+    code_roots = [repo / "Apps" / "src", repo / "Python"]
     config_path = Path(config_path).expanduser().resolve(strict=True)
     output = Path(output).expanduser().resolve()
     read_launch_config(config_path, output=output, code_roots=code_roots)

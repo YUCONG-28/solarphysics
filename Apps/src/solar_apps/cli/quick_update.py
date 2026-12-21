@@ -15,12 +15,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from solar_apps.platform.environment import inspect_miniforge_runtime
-from solar_apps.platform.layout import RuntimeLayout
+from solar_apps.platform.environment import inspect_miniforge_runtime, launcher_command
+from solar_apps.platform.layout import require_development_root
 
 
 def _repo_root() -> Path:
-    return RuntimeLayout.discover().repo_root
+    return require_development_root()
 
 
 def _python() -> str:
@@ -34,10 +34,15 @@ def _run_checked(command: list[str], *, cwd: Path) -> int:
 
 def _python_checks(repo_root: Path) -> int:
     python = _python()
+    targets = (
+        ["src/solar_toolkit", "tests"]
+        if (repo_root / "src/solar_toolkit").is_dir()
+        else ["Python/solar_toolkit", "Python/tests"]
+    )
     checks = [
         [python, "-m", "pip", "check"],
-        [python, "-m", "compileall", "-q", "Python/solar_toolkit", "Python/tests"],
-        [python, "-m", "ruff", "check", "Python/solar_toolkit", "Python/tests"],
+        [python, "-m", "compileall", "-q", *targets],
+        [python, "-m", "ruff", "check", *targets],
     ]
     for command in checks:
         if _run_checked(command, cwd=repo_root) != 0:
@@ -248,7 +253,7 @@ def _quick_update(repo_root: Path, *, message: str, paths: list[str]) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="solar-apps quick",
+        prog=launcher_command("tools quick"),
         description="Fast verify, commit, push, and PR commands.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -288,8 +293,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    repo_root = _repo_root()
     try:
+        repo_root = _repo_root()
         return args.handler(args, repo_root)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"quick: error: {exc}", file=sys.stderr)
