@@ -72,6 +72,8 @@ print(nearest_time_index(target, samples))  # 0
 | 查找公共接口及兼容入口 | [接口索引](docs/FUNCTION_MAP.md) |
 | 从小型确定性示例开始 | [公共 API 示例](examples/public_api/README.md) |
 | 组合频谱读取、时间匹配与显示 | [射电示例](examples/radio/README.md) |
+| 按实测扫描时间配对 SRH 归一化相关量 | [配对示例](examples/radio/README.md#pair-synthetic-srh-correlations) |
+| 更新源码目录并保留公共导入 | [迁移说明](docs/migration.md#source-layout) |
 | 读取用户提供的 EUVI 图像 | [STEREO 示例](examples/stereo/README.md) |
 | 组合 SXR 数据读取与曲线绘制 | [SXR 示例](examples/sxr/README.md) |
 

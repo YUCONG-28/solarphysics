@@ -93,6 +93,14 @@ conda run -n solarphysics_env_latest solar-apps workflow radio cso --help
 conda run -n solarphysics_env_latest solar-apps admin init
 ```
 
+To verify dependency resolution, place one matching pair of wheels in a clean
+directory. In a fresh environment, request only the Apps wheel and direct pip
+to its companion using
+`python -m pip install --find-links "<wheel-directory>" "<apps-wheel>"`.
+Use `--no-index` for offline installation only when all third-party dependencies
+are installed or available locally. Check `python -m pip show solar-physics-toolkit solarphysics-apps`
+and the wheel hashes when comparing builds with an unchanged version.
+
 With the environment activated, run `solar-apps frontend app-v1` to open
 the native interface. Configure private paths before opening observations.
 Use `solar-apps tools health --output "<private-directory>/health.json"`

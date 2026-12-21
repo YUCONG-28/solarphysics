@@ -79,6 +79,8 @@ print(nearest_time_index(target, samples))  # 0
 | Find public interfaces and compatibility entry points | [API map](docs/FUNCTION_MAP.md) |
 | Start with small deterministic examples | [Public API examples](examples/public_api/README.md) |
 | Compose spectrum reading, time matching and display | [Radio example](examples/radio/README.md) |
+| Pair normalized SRH correlations by the measured scan clocks | [Response example](examples/radio/README.md#pair-synthetic-srh-correlations) |
+| Update a checkout and retain public imports | [Migration guide](docs/migration.md#source-layout) |
 | Read user-supplied EUVI images | [STEREO example](examples/stereo/README.md) |
 | Compose SXR reading and curve plotting | [SXR example](examples/sxr/README.md) |
 
