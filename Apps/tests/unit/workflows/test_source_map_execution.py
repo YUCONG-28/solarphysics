@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import subprocess
 import sys
 from pathlib import Path
 
@@ -420,3 +421,21 @@ def test_source_map_cli_application_is_idempotent_and_request_owned(
     )
     assert all(actual is original for actual, original in zip(current, shared))
     assert current == snapshots
+
+
+@pytest.mark.parametrize("first", ["_source_map_workflow_core", "source_map_workflow"])
+def test_source_map_import_order_in_a_fresh_process(first):
+    """Workers and API clients may load these two modules in either order."""
+    probe = """
+from importlib import import_module
+import sys
+
+package = 'solar_apps.workflows.radio.'
+import_module(package + sys.argv[1])
+core = import_module(package + '_source_map_workflow_core')
+workflow = import_module(package + 'source_map_workflow')
+assert core.run_source_map is workflow.run_source_map
+assert core.plot_single_band is workflow.plot_single_band
+assert core.CONFIG is workflow.CONFIG
+"""
+    subprocess.run([sys.executable, "-c", probe, first], check=True, timeout=60)

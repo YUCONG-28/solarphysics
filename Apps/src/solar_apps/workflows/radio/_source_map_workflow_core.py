@@ -55,7 +55,6 @@ from solar_toolkit.radio.gaussian import (
 )
 from tqdm import tqdm
 
-import solar_apps.workflows.radio.source_map_workflow as _facade  # noqa: E402
 from solar_apps.platform.config import load_script_config
 from solar_apps.workflows.common.image_naming import build_scientific_image_filename
 
@@ -4507,7 +4506,9 @@ def _run_source_map_workflow(user_config=None, *, argv=None):
     else:
         # CONFIG remains a supported legacy facade override. Explicit requests
         # are passed separately and never rebind this compatibility value.
-        cfg = _facade.CONFIG
+        from . import source_map_workflow as facade
+
+        cfg = facade.CONFIG
     return _run_source_map_config(cfg, argv=argv)
 
 
@@ -4907,10 +4908,14 @@ def _run_source_map_config(config: dict, *, argv=None):
                     tqdm.write(f"[Error] slot {slot_idx}: {e}")
 
     else:
+        # Resolve the public hook after the core has finished loading. This
+        # keeps direct imports and worker imports independent of import order.
+        from . import source_map_workflow as facade
+
         file_plan = list(enumerate(files, start=1))
         if use_parallel and len(files) > 1:
             worker = partial(
-                _facade.plot_single_band,
+                facade.plot_single_band,
                 output_dir=output_dir,
                 cfg=cfg,
                 vmin=vmin,
@@ -4941,7 +4946,7 @@ def _run_source_map_config(config: dict, *, argv=None):
         else:
             for sequence, fp in tqdm(file_plan, desc="Plotting progress", unit="files"):
                 try:
-                    _facade.plot_single_band(
+                    facade.plot_single_band(
                         fp,
                         output_dir,
                         cfg,
