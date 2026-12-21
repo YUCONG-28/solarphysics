@@ -439,3 +439,56 @@ assert core.plot_single_band is workflow.plot_single_band
 assert core.CONFIG is workflow.CONFIG
 """
     subprocess.run([sys.executable, "-c", probe, first], check=True, timeout=60)
+
+
+@pytest.mark.parametrize("count", [1, 2])
+def test_plot_failures_cannot_report_a_successful_batch(tmp_path, monkeypatch, count):
+    """Exercise both inline failure and a partially successful worker batch."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import numpy as np
+    from astropy.io import fits
+
+    source = tmp_path / "input"
+    source.mkdir()
+    for index in range(count):
+        fits.PrimaryHDU(
+            np.ones((2, 2)),
+            fits.Header({"DATE-OBS": f"2000-01-01T00:00:0{index}Z", "POLAR": "RR"}),
+        ).writeto(source / f"frame{index}.fits")
+    attempted = []
+
+    def render(path, *args, **kwargs):
+        attempted.append(Path(path).name)
+        if Path(path).name == "frame0.fits":
+            raise OSError("synthetic plot failure")
+
+    monkeypatch.setattr(workflow, "plot_single_band", render)
+    monkeypatch.setattr(core, "ProcessPoolExecutor", ThreadPoolExecutor)
+    monkeypatch.setattr(core, "_estimate_safe_workers", lambda **kwargs: 1)
+    monkeypatch.setattr(
+        core, "load_script_config", lambda *args: copy.deepcopy(workflow.DEFAULT_CONFIG)
+    )
+    request = {
+        "mode": "single_band",
+        "study_mode": "exploratory",
+        "data": {
+            "data_dir": str(source),
+            "single_file_path": None,
+            "start_idx": 0,
+            "end_idx": None,
+            "combine_polarizations": False,
+            "polarization": "RR",
+        },
+        "output": {"output_dir": str(tmp_path / "output")},
+        "features": {"spectrogram_panel": False, "raw_quality_filter": False},
+        "display": {"show_plot": False, "color_range_mode": "auto"},
+    }
+    with pytest.raises(RuntimeError, match=f"1 of {count}.*synthetic plot failure"):
+        workflow.run_source_map(request, argv=[])
+    assert sorted(attempted) == [f"frame{i}.fits" for i in range(count)]
+
+
+def test_paired_plot_failure_identifies_both_members():
+    pair = core.RadioFramePair(("RR/a.fits", "LL/b.fits"))
+    assert core._plot_input_label(pair) == "a.fits + b.fits"

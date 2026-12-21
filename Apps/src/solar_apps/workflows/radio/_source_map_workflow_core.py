@@ -4559,6 +4559,13 @@ def _apply_source_map_cli_args(cfg: dict, args: argparse.Namespace) -> dict:
     return cfg
 
 
+def _plot_input_label(item):
+    """Keep both filenames visible when a paired RR/LL frame fails."""
+    if isinstance(item, tuple):
+        return " + ".join(os.path.basename(member) for member in item)
+    return os.path.basename(item)
+
+
 def _run_source_map_config(config: dict, *, argv=None):
     """Execute one already-resolved configuration with request-owned mutable state."""
     if not isinstance(config, dict):
@@ -4939,8 +4946,8 @@ def _run_source_map_config(config: dict, *, argv=None):
                         try:
                             future.result()
                         except Exception as e:
-                            errors.append((fp, str(e)))
-                            tqdm.write(f"[Error] {os.path.basename(fp)}: {e}")
+                            errors.append((_plot_input_label(fp), str(e)))
+                            tqdm.write(f"[Error] {_plot_input_label(fp)}: {e}")
                         finally:
                             pbar.update(1)
         else:
@@ -4956,8 +4963,8 @@ def _run_source_map_config(config: dict, *, argv=None):
                         generated_at=batch_generated_at,
                     )
                 except Exception as e:
-                    errors.append((fp, str(e)))
-                    tqdm.write(f"[Error] {os.path.basename(fp)}: {e}")
+                    errors.append((_plot_input_label(fp), str(e)))
+                    tqdm.write(f"[Error] {_plot_input_label(fp)}: {e}")
 
     # ── 7. 汇总 ─────────────────────────────────────────────────
     elapsed = time.time() - t0
@@ -4968,12 +4975,23 @@ def _run_source_map_config(config: dict, *, argv=None):
     if errors:
         print(f"Failed {label} ({len(errors)} items):")
         for item, msg in errors:
-            name = item if mode == "multi_band" else os.path.basename(item)
-            print(f"  {name}: {msg}")
+            print(f"  {item}: {msg}")
+        # A partial run can leave usable images on disk. Propagate the failure
+        # before the CLI records success or the pipeline reads diagnostics.
+        first_item, first_error = errors[0]
+        raise RuntimeError(
+            f"Source-map rendering failed for {len(errors)} of {total} {label}. "
+            f"First failure ({first_item}): {first_error}"
+        )
 
 
 def run_source_map(user_config: dict, *, argv=None) -> int:
-    """Run source-map generation from an explicit event configuration."""
+    """Render the requested source maps without modifying the configuration.
+
+    Return zero on success. If any frame or multi-band slot raises during
+    rendering, finish the remaining work and raise RuntimeError with the
+    failure count and first error. Already rendered images are retained.
+    """
 
     if not isinstance(user_config, dict):
         raise TypeError("user_config must be a dictionary")
