@@ -157,4 +157,6 @@ what makes a later re-check possible.
 | Fit driver | `src/solar_toolkit/radio/gaussian_fit.py` |
 | Diagnostics and flags | `src/solar_toolkit/radio/gaussian_diagnostics.py` |
 | ROI masks | `src/solar_toolkit/radio/gaussian_masks.py` |
-| Display overlay | `src/solar_toolkit/radio/gaussian.py` |
+| Display overlay | `src/solar_toolkit/radio/gaussian_plotting.py` |
+| CSV writers and file locking | `src/solar_toolkit/radio/gaussian_io.py` |
+| Compatibility imports | `src/solar_toolkit/radio/gaussian.py` |

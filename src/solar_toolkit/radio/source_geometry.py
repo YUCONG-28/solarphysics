@@ -13,6 +13,8 @@ from decimal import ROUND_HALF_EVEN, Decimal
 import numpy as np
 import pandas as pd
 
+from ..map.geometry import ARCSEC_PER_RAD as ARCSEC_PER_RAD
+from ..map.geometry import _unit, hpc_ray, project_hpc, triangulate_rays
 from ..time import TimeStamp, normalize_time, seconds_to_ns
 from ._time import table_timestamp
 from .io import parse_timestamp_value, truthy
@@ -30,19 +32,6 @@ __all__ = [
     "position_on_inclination_cone",
     "triangulate_tie_point",
 ]
-
-ARCSEC_PER_RAD = 180.0 / np.pi * 3600.0
-
-
-def _unit(vector):
-    vector = np.asarray(vector, dtype=float)
-    if (
-        vector.shape != (3,)
-        or not np.isfinite(vector).all()
-        or np.linalg.norm(vector) == 0
-    ):
-        raise ValueError("Expected a finite, nonzero three-vector")
-    return vector / np.linalg.norm(vector)
 
 
 def normalize_source_observations(frame):
@@ -194,64 +183,6 @@ def match_burst_crossings(sources, drifts, *, clock_offset_s=0.0, clock_sigma_s=
             ["match_valid", "match_reason"],
         ] = [False, "ambiguous_burst"]
     return out
-
-
-def hpc_ray(tx_arcsec, ty_arcsec, observer_rsun, north=(0, 0, 1)):
-    """Exact Thompson HPC ray in an arbitrary heliocentric Cartesian frame."""
-    observer = np.asarray(observer_rsun, dtype=float)
-    ez = _unit(observer)
-    ex = _unit(np.cross(_unit(north), ez))
-    ey = _unit(np.cross(ez, ex))
-    tx, ty = np.asarray([tx_arcsec, ty_arcsec], dtype=float) / ARCSEC_PER_RAD
-    ray = np.cos(ty) * np.sin(tx) * ex + np.sin(ty) * ey - np.cos(ty) * np.cos(tx) * ez
-    return observer, _unit(ray)
-
-
-def project_hpc(point_rsun, observer_rsun, north=(0, 0, 1)):
-    ez = _unit(observer_rsun)
-    ex = _unit(np.cross(_unit(north), ez))
-    ey = _unit(np.cross(ez, ex))
-    direction = _unit(np.asarray(point_rsun) - np.asarray(observer_rsun))
-    return (
-        np.array(
-            [
-                np.arctan2(direction @ ex, -direction @ ez),
-                np.arcsin(np.clip(direction @ ey, -1, 1)),
-            ]
-        )
-        * ARCSEC_PER_RAD
-    )
-
-
-def triangulate_rays(origin_a, ray_a, origin_b, ray_b, *, min_angle_deg=1.0):
-    """Closest positive ray points; separation is not a positional uncertainty."""
-    a, b = np.asarray(origin_a, float), np.asarray(origin_b, float)
-    if any(p.shape != (3,) or not np.isfinite(p).all() for p in (a, b)):
-        raise ValueError("Expected finite three-vector origins")
-    u, v = _unit(ray_a), _unit(ray_b)
-    angle = np.degrees(np.arccos(np.clip(abs(u @ v), 0, 1)))
-    if angle < min_angle_deg:
-        return dict(
-            valid=False,
-            reason="weak_parallax",
-            angle_deg=angle,
-            point_rsun=np.full(3, np.nan),
-            separation_rsun=np.nan,
-            closest_points_rsun=np.full((2, 3), np.nan),
-            ray_distances_rsun=np.full(2, np.nan),
-        )
-    distances = np.linalg.lstsq(np.column_stack((u, -v)), b - a, rcond=None)[0]
-    pa, pb = a + distances[0] * u, b + distances[1] * v
-    valid = bool((distances >= 0).all())
-    return dict(
-        valid=valid,
-        reason="ok" if valid else "behind_observer",
-        angle_deg=angle,
-        point_rsun=(pa + pb) / 2,
-        separation_rsun=float(np.linalg.norm(pa - pb)),
-        closest_points_rsun=np.array([pa, pb]),
-        ray_distances_rsun=distances,
-    )
 
 
 def triangulate_tie_point(

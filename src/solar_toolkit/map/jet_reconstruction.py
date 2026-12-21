@@ -13,9 +13,8 @@ import numpy as np
 from astropy.coordinates import CartesianRepresentation, SkyCoord
 from sunpy.coordinates import frames
 
-from solar_toolkit.radio.source_geometry import hpc_ray, triangulate_rays
-
 from .euvi_preprocessing import geometry_issues
+from .geometry import hpc_ray, triangulate_rays
 from .jet_annotations import json_safe, pixel_hpc
 from .jet_axis import fit_jet_axis
 from .jet_viewpoint import observer

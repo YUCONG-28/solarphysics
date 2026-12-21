@@ -1,8 +1,7 @@
-"""Shared minimal CSO spectrogram FITS readers.
+"""CSO spectrogram readers and on-demand windowed extraction.
 
-The helpers here avoid plotting, downloading, GUI work, and data processing.
-They only normalize the common FITS-reading behavior duplicated across CSO
-scripts.
+The full-cube reader preserves the legacy data model. The two extraction
+functions share their implementations with :mod:`solar_toolkit.radio.cso_extract`.
 """
 
 from __future__ import annotations
@@ -10,12 +9,17 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from .cso_extract import extract_native_polarization, extract_spectrum
+
 __all__ = [
     "CSOSpectrogram",
+    "extract_native_polarization",
+    "extract_spectrum",
     "cso_base_datetime",
     "cso_unit_from_header",
     "normalize_cso_polarization",
@@ -23,6 +27,20 @@ __all__ = [
     "read_cso_spectrogram_hdul",
     "readcso_spectrofits",
 ]
+
+
+def __getattr__(name: str):
+    if name in {"extract_native_polarization", "extract_spectrum"}:
+        from . import cso_extract
+
+        value = getattr(cso_extract, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
 
 
 @dataclass

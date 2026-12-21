@@ -40,6 +40,7 @@ import pytest
             {
                 "natural_key": "solar_toolkit.io.sorting",
                 "materialize_fits": "solar_toolkit.io.fits",
+                "observation_stamp": "solar_toolkit.io.fits",
                 "read_fits_data_header": "solar_toolkit.io.fits",
                 "read_manifest": "solar_toolkit.io.manifest",
                 "resolve_fits_path": "solar_toolkit.io.fits",
@@ -161,6 +162,7 @@ for name, module_name in (
         "solar_toolkit.io.manifest",
         "solar_toolkit.data.inventory",
         "solar_toolkit.data.stereo_manifest",
+        "solar_toolkit.map.geometry",
         "solar_toolkit.map.metadata",
         "solar_toolkit.map.image",
         "solar_toolkit.timeseries.tables",
@@ -168,6 +170,7 @@ for name, module_name in (
         "solar_toolkit.net.links",
         "solar_toolkit.net.downloads",
         "solar_toolkit.net.jsoc",
+        "solar_toolkit.aia.operations",
         "solar_toolkit.cme.files",
         "solar_toolkit.cme.processing",
         "solar_toolkit.xray_dem.sxr",

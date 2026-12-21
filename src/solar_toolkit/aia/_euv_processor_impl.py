@@ -16,18 +16,15 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
 
-import astropy.units as u
 import matplotlib
 import matplotlib.colors as mcolors
 import matplotlib.patheffects as mpath_effects
 import numpy as np
 import sunpy.map
-from astropy.coordinates import SkyCoord
 from sunpy.coordinates import propagate_with_solar_surface
 from tqdm import tqdm
 
 from solar_toolkit.io.fits import _read_solar_map as _load_fits_map
-from solar_toolkit.map.operations import normalize_aia_exposure
 from solar_toolkit.visualization.image_naming import (
     ImageFilenameSpec,
     build_image_filename,
@@ -38,6 +35,7 @@ from . import config as _config_helpers
 from . import difference as _difference_helpers
 from . import io as _io_helpers
 from . import mosaic as _mosaic_helpers
+from .operations import _submap_from_bounds, normalize_aia_exposure
 
 AIA_CONFIG = _config_helpers.AIA_CONFIG
 DIFF_CONFIG = _config_helpers.DIFF_CONFIG
@@ -205,11 +203,7 @@ def _cutout_roi(
     aia_map: sunpy.map.GenericMap,
     cfg: AIAConfig,
 ) -> sunpy.map.GenericMap:
-    tx1, tx2, ty1, ty2 = cfg.roi_bounds
-    frame = aia_map.coordinate_frame
-    bl = SkyCoord(Tx=tx1 * u.arcsec, Ty=ty1 * u.arcsec, frame=frame)
-    tr = SkyCoord(Tx=tx2 * u.arcsec, Ty=ty2 * u.arcsec, frame=frame)
-    return aia_map.submap(bl, top_right=tr)
+    return _submap_from_bounds(aia_map, cfg.roi_bounds)
 
 
 def _load_normalized_cutout(
@@ -754,10 +748,7 @@ def _process_single_worker(
         fig_height = fig_width * aspect_ratio
 
         with propagate_with_solar_surface():
-            frame = current_map.coordinate_frame
-            bl = SkyCoord(Tx=tx1 * u.arcsec, Ty=ty1 * u.arcsec, frame=frame)
-            tr = SkyCoord(Tx=tx2 * u.arcsec, Ty=ty2 * u.arcsec, frame=frame)
-            raw_cutout = current_map.submap(bl, top_right=tr)
+            raw_cutout = _cutout_roi(current_map, cfg)
 
         cutout_map = normalize_aia_exposure(raw_cutout)
 
@@ -864,12 +855,8 @@ def _load_aia_cutout_panel(path: Path, expected_wave: int, cfg: AIAConfig) -> Pa
                 f"expected band {expected_wave}"
             )
 
-        tx1, tx2, ty1, ty2 = cfg.roi_bounds
         with propagate_with_solar_surface():
-            frame = current_map.coordinate_frame
-            bl = SkyCoord(Tx=tx1 * u.arcsec, Ty=ty1 * u.arcsec, frame=frame)
-            tr = SkyCoord(Tx=tx2 * u.arcsec, Ty=ty2 * u.arcsec, frame=frame)
-            raw_cutout = current_map.submap(bl, top_right=tr)
+            raw_cutout = _cutout_roi(current_map, cfg)
 
         cutout_map = normalize_aia_exposure(raw_cutout)
         final_cmap, final_norm = _resolve_display_params(

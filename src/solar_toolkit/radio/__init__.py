@@ -35,6 +35,7 @@ _SUBMODULES = {
     "gaussian_coordinates": "solar_toolkit.radio.gaussian_coordinates",
     "gaussian_diagnostics": "solar_toolkit.radio.gaussian_diagnostics",
     "gaussian_fit": "solar_toolkit.radio.gaussian_fit",
+    "gaussian_plotting": "solar_toolkit.radio.gaussian_plotting",
     "gaussian_io": "solar_toolkit.radio.gaussian_io",
     "gaussian_masks": "solar_toolkit.radio.gaussian_masks",
     "gaussian_models": "solar_toolkit.radio.gaussian_models",

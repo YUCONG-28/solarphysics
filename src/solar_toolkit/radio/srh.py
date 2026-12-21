@@ -1,10 +1,11 @@
-"""Read raw Siberian Radioheliograph scan metadata and pair polarizations."""
+"""Plan SRH downloads, read raw scan metadata and pair polarizations."""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from astropy import units as u
@@ -14,10 +15,47 @@ from solar_toolkit.io.fits import materialize_fits, resolve_fits_path
 from solar_toolkit.time import TimeFrame, TimeStamp, monotone_one_to_one, normalize_time
 from solar_toolkit.time.precision import seconds_to_ns
 
+if TYPE_CHECKING:
+    from solar_toolkit.net.srh import (
+        SRHArchiveFile,
+        SRHDownloadPlan,
+        download_srh,
+        plan_srh_download,
+    )
+
 _INSTRUMENTS = {"SRH0306", "SRH0612", "SRH1224"}
 _FREQUENCY_TOLERANCE_MHZ = 1e-6
 
-__all__ = ["SRHRawScans", "SRHScanPair", "pair_srh_scans", "read_srh_raw"]
+__all__ = [
+    "SRHRawScans",
+    "SRHScanPair",
+    "pair_srh_scans",
+    "read_srh_raw",
+    "SRHArchiveFile",
+    "SRHDownloadPlan",
+    "download_srh",
+    "plan_srh_download",
+]
+
+
+def __getattr__(name: str):
+    """Share the archive client without loading network code for scan analysis."""
+    if name in {
+        "SRHArchiveFile",
+        "SRHDownloadPlan",
+        "download_srh",
+        "plan_srh_download",
+    }:
+        from solar_toolkit.net import srh
+
+        value = getattr(srh, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))
 
 
 @dataclass(frozen=True)
