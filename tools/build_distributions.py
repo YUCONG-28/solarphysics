@@ -10,11 +10,12 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
-from public_source_policy import check_archive
+from public_source_policy import check_archive, project_identity
 
 
 def build(project: Path, output: Path) -> None:
     project = project.resolve()
+    kind, package = project_identity(project)
     output = output.resolve()
     repo = Path(__file__).resolve().parents[1]
     if output.is_relative_to(repo) and not output.is_relative_to(repo / "Local"):
@@ -40,7 +41,7 @@ def build(project: Path, output: Path) -> None:
     if len(archives) != 2:
         raise ValueError("Expected exactly one wheel and one source distribution")
     for archive in archives:
-        errors = check_archive(archive, project.name)
+        errors = check_archive(archive, kind)
         if errors:
             raise ValueError(f"{archive.name}: {errors}")
     source = next(output.glob("*.tar.gz"))
@@ -76,11 +77,11 @@ def build(project: Path, output: Path) -> None:
         wheels = list(rebuilt.glob("*.whl"))
         if len(wheels) != 1:
             raise ValueError("Expected exactly one rebuilt wheel")
-        errors = check_archive(wheels[0], project.name)
+        errors = check_archive(wheels[0], kind)
         if errors:
             raise ValueError(f"Rebuilt wheel: {errors}")
         original = next(output.glob("*.whl"))
-        prefix = "solar_apps/" if project.name == "Apps" else "solar_toolkit/"
+        prefix = package + "/"
 
         def payload(path):
             with ZipFile(path) as archive:
@@ -93,7 +94,7 @@ def build(project: Path, output: Path) -> None:
 
         if payload(original) != payload(wheels[0]):
             raise ValueError("Rebuilt wheel package content differs from direct build")
-    print(f"Validated wheel, source distribution and rebuilt wheel: {project.name}")
+    print(f"Validated wheel, source distribution and rebuilt wheel: {kind}")
 
 
 if __name__ == "__main__":

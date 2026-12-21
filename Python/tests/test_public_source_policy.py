@@ -198,3 +198,54 @@ def test_archives_cannot_hide_content_with_duplicate_members(tmp_path):
                 archive.addfile(member, io.BytesIO(b"x"))
         with pytest.raises(ValueError, match=reason):
             policy.check_archive(source, "Python")
+
+
+def test_distribution_identity_does_not_depend_on_checkout_name(tmp_path):
+    config = tmp_path / "pyproject.toml"
+    config.write_text('[project]\nname = "solar-physics-toolkit"\n')
+    assert policy.project_identity(tmp_path) == ("Python", "solar_toolkit")
+    config.write_text('[project]\nname = "other"\n')
+    with pytest.raises(ValueError, match="Unknown distribution"):
+        policy.project_identity(tmp_path)
+    with pytest.raises(ValueError, match="Unknown project"):
+        policy.check_archive(tmp_path / "example.whl", "other")
+
+
+@pytest.mark.parametrize("layout", ["", "src/"])
+def test_sdist_layout_and_cross_package_files(tmp_path, layout):
+    import io
+    import tarfile
+
+    archive = tmp_path / "example.tar.gz"
+
+    def write(names):
+        with tarfile.open(archive, "w:gz") as bundle:
+            for name in names:
+                info = tarfile.TarInfo("dist/" + name)
+                info.size = 1
+                bundle.addfile(info, io.BytesIO(b"x"))
+
+    package = layout + "solar_toolkit/"
+    write([package + "__init__.py"])
+    assert not policy.check_archive(archive, "Python")
+    write([package + "helpers.py"])
+    assert "package sources missing" in policy.check_archive(archive, "Python")
+    write([package + "__init__.py", "src/solar_apps/__init__.py", "Local/secret.py"])
+    errors = policy.check_archive(archive, "Python")
+    assert "unexpected source package" in errors
+    assert any("private/generated" in error for error in errors)
+    write(["solar_toolkit/__init__.py", "src/solar_toolkit/__init__.py"])
+    assert "duplicate package layouts" in policy.check_archive(archive, "Python")
+
+
+def test_wheel_must_not_include_source_prefix_or_science_console_scripts(tmp_path):
+    wheel = tmp_path / "example.whl"
+    with ZipFile(wheel, "w") as bundle:
+        bundle.writestr("src/solar_toolkit/__init__.py", "")
+        bundle.writestr(
+            "solar_physics_toolkit-0.dist-info/entry_points.txt",
+            "[console_scripts]\nexample = solar_toolkit:main\n",
+        )
+    errors = policy.check_archive(wheel, "Python")
+    assert "package sources missing" in errors
+    assert any("library console entry point" in error for error in errors)

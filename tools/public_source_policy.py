@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 import tarfile
+import tomllib
 from configparser import ConfigParser
 from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
@@ -186,9 +187,27 @@ def check_git(repo: Path, *, staged: bool = False, revision: str = "HEAD") -> li
     return offenders
 
 
+DISTRIBUTIONS = {
+    "solar-physics-toolkit": ("Python", "solar_toolkit"),
+    "solarphysics-apps": ("Apps", "solar_apps"),
+}
+
+
+def project_identity(project: Path) -> tuple[str, str]:
+    """Identify the reviewed project by its declaration, independent of checkout name."""
+    config = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    name = config["project"]["name"]
+    if name not in DISTRIBUTIONS:
+        raise ValueError(f"Unknown distribution: {name}")
+    return DISTRIBUTIONS[name]
+
+
 def check_archive(archive: Path, project: str) -> list[str]:
     """Apply the same boundary to wheel/sdist content and check package assets."""
-    prefix = "solar_apps/" if project == "Apps" else "solar_toolkit/"
+    packages = {kind: package for kind, package in DISTRIBUTIONS.values()}
+    if project not in packages:
+        raise ValueError(f"Unknown project: {project}")
+    prefix = packages[project] + "/"
     members = {}
     seen = set()
 
@@ -232,6 +251,18 @@ def check_archive(archive: Path, project: str) -> list[str]:
                     raise ValueError("source archive files require a containing root")
                 members["/".join(path.parts[1:])] = bundle.extractfile(member).read()
     offenders = []
+    if archive.suffix != ".whl":
+        # A source distribution mirrors the project's source layout. Wheels
+        # always install packages at the top level, without a src/ prefix.
+        if any(name.startswith("src/" + prefix) for name in members):
+            if any(name.startswith(prefix) for name in members):
+                offenders.append("duplicate package layouts")
+            prefix = "src/" + prefix
+        for other in packages.values():
+            if other != packages[project] and any(
+                name.startswith((other + "/", "src/" + other + "/")) for name in members
+            ):
+                offenders.append("unexpected source package")
     for name, data in members.items():
         reasons = check_blob(f"{project}/{name}", data)
         path = PurePosixPath(name)
@@ -259,7 +290,7 @@ def check_archive(archive: Path, project: str) -> list[str]:
                 reasons.append("unapproved package resource")
         if reasons:
             offenders.append(f"{name!r}: {', '.join(reasons)}")
-    if not any(name.startswith(prefix) for name in members):
+    if prefix + "__init__.py" not in members:
         offenders.append("package sources missing")
     if project == "Apps":
         missing = APP_ASSETS - {
