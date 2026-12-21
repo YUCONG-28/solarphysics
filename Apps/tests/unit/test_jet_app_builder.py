@@ -86,6 +86,10 @@ def test_native_launcher_build_is_local_and_complete_without_launching(tmp_path)
     runtime = json.loads((resources / "bundle-launch.json").read_text())
     assert runtime["python_home"] == str(Path(sys.prefix).resolve())
     assert Path(runtime["library"]).is_file()
+    repo = _SOURCE.parents[2]
+    assert runtime["code_roots"] == [str(repo / "Apps" / "src"), str(repo / "Python")]
+    for root, package in zip(runtime["code_roots"], ("solar_apps", "solar_toolkit")):
+        assert (Path(root) / package / "__init__.py").is_file()
     assert (resources / "launch.py").read_text().find(
         "solar_apps.frontends.jet_lab.cli"
     ) >= 0
