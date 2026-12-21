@@ -20,10 +20,10 @@ validation for their own tasks.
 | Solar images | AIA/HMI normalization, masks, map geometry and CME differences |
 | Radio analysis | Spectrum readers, source fitting, reprojection, ROI statistics and trajectories |
 | X-ray time series | SXR readers, smoothing, derivatives and precomputed brightness-temperature display |
-| Models | Gaussian models; [global PFSS](Python/solar_toolkit/modeling/pfss/README.md) requires separately installed backends and a valid global radial boundary |
-| Quality diagnostics | Rule evidence; learned diagnostics require explicit labels and separate [optional profiles](Python/README.md#install) |
+| Models | Gaussian models; [global PFSS](src/solar_toolkit/modeling/pfss/README.md) requires separately installed backends and a valid global radial boundary |
+| Quality diagnostics | Rule evidence; learned diagnostics require explicit labels and separate [optional profiles](docs/library.md#install) |
 
-The [API map](Python/docs/FUNCTION_MAP.md) describes inputs, units and failure
+The [API map](docs/FUNCTION_MAP.md) describes inputs, units and failure
 behavior. Users choose calibration and physical-model assumptions for their data.
 
 <a id="从基础模块开始"></a>
@@ -40,8 +40,8 @@ macOS/Linux:
 ```bash
 MINIFORGE_CONDA="<miniforge-root>/bin/conda"
 "$MINIFORGE_CONDA" create -n solarphysics_env_latest -c conda-forge python=3.14 pip
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e ./Python
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python Python/examples/public_api/time_matching_example.py
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install .
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python examples/public_api/time_matching_example.py
 ```
 
 Windows PowerShell:
@@ -49,8 +49,8 @@ Windows PowerShell:
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
 & $Conda create -n solarphysics_env_latest -c conda-forge python=3.14 pip
-& $Conda run -n solarphysics_env_latest python -m pip install -e .\Python
-& $Conda run -n solarphysics_env_latest python Python/examples/public_api/time_matching_example.py
+& $Conda run -n solarphysics_env_latest python -m pip install .
+& $Conda run -n solarphysics_env_latest python examples/public_api/time_matching_example.py
 ```
 
 If the environment already exists, inspect its Python version and skip
@@ -75,12 +75,12 @@ print(nearest_time_index(target, samples))  # 0
 
 | Task | Entry point |
 | --- | --- |
-| Find, install and verify scientific modules | [Library guide](Python/README.md) |
-| Find public interfaces and compatibility entry points | [API map](Python/docs/FUNCTION_MAP.md) |
-| Start with small deterministic examples | [Public API examples](Python/examples/public_api/README.md) |
-| Compose spectrum reading, time matching and display | [Radio example](Python/examples/radio/README.md) |
-| Read user-supplied EUVI images | [STEREO example](Python/examples/stereo/README.md) |
-| Compose SXR reading and curve plotting | [SXR example](Python/examples/sxr/README.md) |
+| Find, install and verify scientific modules | [Library guide](docs/library.md) |
+| Find public interfaces and compatibility entry points | [API map](docs/FUNCTION_MAP.md) |
+| Start with small deterministic examples | [Public API examples](examples/public_api/README.md) |
+| Compose spectrum reading, time matching and display | [Radio example](examples/radio/README.md) |
+| Read user-supplied EUVI images | [STEREO example](examples/stereo/README.md) |
+| Compose SXR reading and curve plotting | [SXR example](examples/sxr/README.md) |
 
 Generated data and outputs belong in the repository's `Local/` directory or a
 user-selected directory outside the repository. Synthetic inputs illustrate
@@ -110,7 +110,8 @@ parameters or observations.
 
 | Directory | Contents |
 | --- | --- |
-| `Python/` | Independently installable scientific library, tests and small examples |
+| `src/solar_toolkit/` | Independently installable scientific library |
+| `tests/`, `examples/` | Regression suites and runnable examples |
 | `Apps/` | Application demonstrations, interface adapters, workflows and tests |
 | `tools/` | General maintenance and collection-manifest utilities |
 | `environment/` | Platform-specific dependency locks and replay instructions |
@@ -138,18 +139,18 @@ metadata defines installation and test dependencies; the
 
 The [development workflow](WORKFLOW_README.md) covers branches, commits and
 separate release stages. Existing users can consult the
-[migration guide](docs/migration.md) and [changelog](Python/CHANGELOG.md).
+[migration guide](docs/migration.md) and [changelog](CHANGELOG.md).
 
 <a id="许可与引用"></a>
 
 ## Licensing and citation
 
 Self-owned root files, `tools/`, `docs/` and `environment/` use the root
-[MIT license](LICENSE). The scientific library retains [Python/LICENSE](Python/LICENSE).
+[MIT license](LICENSE). The scientific library retains [src/LICENSE](src/LICENSE).
 Apps includes MIT source, GPL-3.0-only App 1.0 source and an MPL-2.0 media asset;
 see the [component license scope](LICENSING.md) before redistributing.
 
 Citation metadata for Y. Li, Shandong University, is available in the root
 [CITATION.cff](CITATION.cff); the library also provides
-[partition citation metadata](Python/CITATION.cff). Cite the version or commit
+[partition citation metadata](src/CITATION.cff). Cite the version or commit
 you actually used. These files do not assign a DOI.

@@ -8,7 +8,7 @@ license does not relicense those components.
 | Component | License and controlling notice |
 | --- | --- |
 | Self-owned root files, `tools/`, `docs/`, `environment/` | [MIT](LICENSE) |
-| Scientific library, tests and examples in `Python/` | [MIT](Python/LICENSE) |
+| Scientific library, tests and examples in `src/solar_toolkit/` | [MIT](src/LICENSE) |
 | General application source in `Apps/`, except the components below | [MIT](Apps/LICENSE) |
 | App 1.0 source in `Apps/src/solar_apps/frontends/app_v1/` | [GPL-3.0-only scope](Apps/src/solar_apps/frontends/app_v1/LICENSE.md), [full license](Apps/LICENSES/GPL-3.0-only.txt) |
 | Bundled Mediabunny media asset | [MPL-2.0 and asset notice](Apps/src/solar_apps/ui/media/NOTICE.txt) |

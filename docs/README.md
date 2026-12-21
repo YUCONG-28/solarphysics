@@ -8,25 +8,25 @@ version linked below. Guides written in Chinese are marked in the table.
 
 | Task | Entry point |
 | --- | --- |
-| Select and compose scientific modules | [Library guide](../Python/README.md), [public API map](../Python/docs/FUNCTION_MAP.md) |
-| Run deterministic API examples | [Public API examples](../Python/examples/public_api/README.md) |
-| Read local EUVI FITS files | [STEREO example](../Python/examples/stereo/README.md) |
-| Read, match and display synthetic radio data | [Radio example](../Python/examples/radio/README.md) |
+| Select and compose scientific modules | [Library guide](library.md), [public API map](FUNCTION_MAP.md) |
+| Run deterministic API examples | [Public API examples](../examples/public_api/README.md) |
+| Read local EUVI FITS files | [STEREO example](../examples/stereo/README.md) |
+| Read, match and display synthetic radio data | [Radio example](../examples/radio/README.md) |
 | Download SRH observations and reconstruct a microwave image | [SRH guide (中文)](srh-imaging.md) |
 | Match complete chronological image sequences | [Time matching (中文)](time_matching.md) |
 | Analyze PFSS frequency bands and read local magnetic fields | [Magnetic models](magnetic_models.md) |
 | Compare original radio/AIA images and localize sources | [Radio comparison](radio_comparison.md) |
-| Plot a supplied SXR dataset | [SXR example](../Python/examples/sxr/README.md) |
+| Plot a supplied SXR dataset | [SXR example](../examples/sxr/README.md) |
 | Run the application demonstration | [Application guide](../Apps/README.md) |
 | Develop application adapters | [Apps development](../Apps/docs/development.md) |
 | Inspect interface ownership and compatibility | [Apps architecture](../Apps/docs/architecture.md) |
 | Understand package and runtime boundaries | [Architecture](../ARCHITECTURE.md) |
-| Verify and contribute code | [Contribution guide](../CONTRIBUTING.md), [中文对照](../CONTRIBUTING.zh-CN.md), [library development](../Python/CONTRIBUTING.md), [maintenance workflow](../WORKFLOW_README.md) |
+| Verify and contribute code | [Contribution guide](../CONTRIBUTING.md), [中文对照](../CONTRIBUTING.zh-CN.md), [library development](library-contributing.md), [maintenance workflow](../WORKFLOW_README.md) |
 | Recreate platform dependencies | [Environment guide](../environment/README.md) |
 | Understand time, units, masks and WCS | [Scientific data contracts](foundations.md) |
 | Compose AIA/radio displays | [Composite guide (中文)](aia_radio_composite.md) |
-| Update an existing checkout or integration | [Migration guide](migration.md), [changelog](../Python/CHANGELOG.md) |
-| Check redistribution and citation metadata | [License scope](../LICENSING.md), [repository citation](../CITATION.cff), [library citation](../Python/CITATION.cff) |
+| Update an existing checkout or integration | [Migration guide](migration.md), [changelog](../CHANGELOG.md) |
+| Check redistribution and citation metadata | [License scope](../LICENSING.md), [repository citation](../CITATION.cff), [library citation](../src/CITATION.cff) |
 
 The library supports Python 3.12 and later. Apps require Python 3.14.
 An environment lock applies to its named platform; compatibility testing and

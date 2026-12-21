@@ -415,6 +415,6 @@ def test_github_404_is_distinct_from_authentication_failure(tmp_path, monkeypatc
 def test_ci_requires_offline_strict_lock_validation():
     repo = Path(__file__).resolve().parents[3]
     assert (
-        "python ../tools/environment_lock.py check --require-artifact-hashes"
+        "python tools/environment_lock.py check --require-artifact-hashes"
         in (repo / ".github/workflows/ci.yml").read_text()
     )

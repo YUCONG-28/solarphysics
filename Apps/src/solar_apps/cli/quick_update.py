@@ -34,11 +34,7 @@ def _run_checked(command: list[str], *, cwd: Path) -> int:
 
 def _python_checks(repo_root: Path) -> int:
     python = _python()
-    targets = (
-        ["src/solar_toolkit", "tests"]
-        if (repo_root / "src/solar_toolkit").is_dir()
-        else ["Python/solar_toolkit", "Python/tests"]
-    )
+    targets = ["src/solar_toolkit", "tests"]
     checks = [
         [python, "-m", "pip", "check"],
         [python, "-m", "compileall", "-q", *targets],

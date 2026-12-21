@@ -7,7 +7,7 @@ import sys
 
 
 def test_joint_fit_async_selection_cancel_and_roundtrip(tmp_path):
-    science_tests = Path(__file__).resolve().parents[4] / "Python" / "tests"
+    science_tests = Path(__file__).resolve().parents[4] / "tests"
     script = r"""
 import sys,json,time,threading
 from pathlib import Path

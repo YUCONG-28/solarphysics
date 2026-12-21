@@ -6,10 +6,11 @@ expectation for every change in this repository.
 Reader: any agent or contributor working in this checkout.
 
 Precedence: direct user instructions take priority. Apply the more specific
-rules in `Python/AGENTS.md` and `Apps/AGENTS.md` within their partitions.
+rules in `src/AGENTS.md` and `Apps/AGENTS.md` within their partitions. Apply the library rules to root-level `tests/`,
+`examples/` and scientific build changes as well.
 
 This repository contains composable scientific modules, a small number of
-examples, and application adapters. Keep scientific calculations in `Python`,
+examples, and application adapters. Keep scientific calculations in `src/solar_toolkit`,
 interfaces and workflow orchestration in `Apps`, and general maintenance
 utilities in `tools`.
 
@@ -35,7 +36,7 @@ utilities in `tools`.
 - Use the Miniforge `solarphysics_env_latest` environment for development.
   Use `solarphysics_env` only for an explicitly requested compatibility check.
 - Do not use system Python or recreate unsupported environments.
-- Read the applicable `Python/AGENTS.md` or `Apps/AGENTS.md` before editing.
+- Read the applicable `src/AGENTS.md` or `Apps/AGENTS.md` before editing.
 - Run relevant tests, then broader suites when shared behavior changes.
   Use distinct private temporary directories for independent test runs.
 - Review actual staged contents before committing. Never include private
@@ -69,7 +70,7 @@ skipped checks, missing inputs and unavailable backends separately.
 ## Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — partitions, dependency directions, source/runtime boundary.
-- [Python/AGENTS.md](Python/AGENTS.md) — library partition rules.
+- [src/AGENTS.md](src/AGENTS.md) — library partition rules.
 - [Apps/AGENTS.md](Apps/AGENTS.md) — application partition rules.
 - [WORKFLOW_README.md](WORKFLOW_README.md) — commit, review and release procedure.
 - [docs/writing-standard.md](docs/writing-standard.md) — documentation classes and claim discipline.

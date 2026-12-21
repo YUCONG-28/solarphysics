@@ -68,9 +68,9 @@ def _anchors(text: str) -> set[str]:
 def test_root_readme_is_library_first_and_links_application_adapters(name: str) -> None:
     text = (REPO_ROOT / name).read_text(encoding="utf-8")
     assert text.startswith("# Solar Physics Toolkit")
-    assert "(Python/README.md)" in text
+    assert "(docs/library.md)" in text
     assert "(Apps/README.md)" in text
-    assert text.index("(Python/README.md)") < text.index("(Apps/README.md)")
+    assert text.index("(docs/library.md)") < text.index("(Apps/README.md)")
     assert "solar_toolkit" in text
     assert "Local repository" not in text
     assert "PUBLIC_BASE" not in text and "SHA256SUMS" not in text
@@ -136,13 +136,13 @@ def test_documentation_index_reaches_current_guides_and_metadata() -> None:
     index = REPO_ROOT / "docs" / "README.md"
     paths = {urlsplit(link).path for link in _links(index.read_text(encoding="utf-8"))}
     assert {
-        "../Python/README.md",
-        "../Python/docs/FUNCTION_MAP.md",
+        "library.md",
+        "FUNCTION_MAP.md",
         "../Apps/README.md",
         "../CONTRIBUTING.md",
         "../CONTRIBUTING.zh-CN.md",
         "../environment/README.md",
-        "../Python/CHANGELOG.md",
+        "../CHANGELOG.md",
         "../LICENSING.md",
         "../CITATION.cff",
         "radio_comparison.md",
@@ -153,12 +153,12 @@ def test_documentation_index_reaches_current_guides_and_metadata() -> None:
 
 
 def test_package_and_citation_metadata_identify_the_same_current_author() -> None:
-    for partition in ("Python", "Apps"):
+    for partition in (".", "Apps"):
         metadata = tomllib.loads(
             (REPO_ROOT / partition / "pyproject.toml").read_text(encoding="utf-8")
         )["project"]
         assert metadata["authors"] == [{"name": "Y. Li"}]
-    for path in (REPO_ROOT / "CITATION.cff", REPO_ROOT / "Python" / "CITATION.cff"):
+    for path in (REPO_ROOT / "CITATION.cff", REPO_ROOT / "src" / "CITATION.cff"):
         citation = yaml.safe_load(path.read_text(encoding="utf-8"))
         assert citation["cff-version"] == "1.2.0"
         assert citation["type"] == "software"
@@ -178,7 +178,7 @@ def test_package_and_citation_metadata_identify_the_same_current_author() -> Non
     scope = (REPO_ROOT / "LICENSING.md").read_text(encoding="utf-8")
     assert {
         "LICENSE",
-        "Python/LICENSE",
+        "src/LICENSE",
         "Apps/LICENSE",
         "Apps/src/solar_apps/frontends/app_v1/LICENSE.md",
         "Apps/LICENSES/GPL-3.0-only.txt",
@@ -189,13 +189,14 @@ def test_package_and_citation_metadata_identify_the_same_current_author() -> Non
 def test_homepage_installation_examples_have_the_documented_output(
     tmp_path: Path,
 ) -> None:
-    environment = dict(os.environ, PYTHONPATH=str(REPO_ROOT / "Python"))
+    environment = dict(os.environ)
+    environment.pop("PYTHONPATH", None)
     for name in ("README.md", "README.zh-CN.md"):
         text = (REPO_ROOT / name).read_text(encoding="utf-8")
         assert (
             "create -n solarphysics_env_latest -c conda-forge python=3.14 pip" in text
         )
-        examples = set(re.findall(r"python (Python/examples/[^\s`]+\.py)", text))
+        examples = set(re.findall(r"python (examples/[^\s`]+\.py)", text))
         assert examples
         for example in examples:
             result = subprocess.run(
@@ -309,8 +310,8 @@ def test_documented_python_commands_use_miniforge() -> None:
         REPO_ROOT / "CONTRIBUTING.md",
         REPO_ROOT / "CONTRIBUTING.zh-CN.md",
         REPO_ROOT / "CONTRIBUTING.en.md",
-        REPO_ROOT / "Python" / "README.md",
-        REPO_ROOT / "Python" / "CONTRIBUTING.md",
+        REPO_ROOT / "docs" / "library.md",
+        REPO_ROOT / "docs" / "library-contributing.md",
         APPS_README,
         *sorted((APPS_ROOT / "docs").rglob("*.md")),
     ]

@@ -31,7 +31,7 @@ Windows 使用 `Apps/run.ps1` 加相同的参数。完整 UTC 时间采用 `YYYY
 
 台站域名无法解析时，可以用 `--archive-address` 传入已确认的台站公网 IP。计划与下载状态记录所用地址。[台站档案入口](https://radiomag.iszf.irk.ru/books/sibirskii-radiogeliograf/page/ssylki-na-resursy)
 
-[实现] 下载计划使用台站匿名 FTP 目录中的文件名时刻，区间包含两端。预览输出 JSON 并报告无法访问的目录。显式启用 `--end-overlap-seconds` 时，每个子阵可加入容差内的第一个后续文件，并将该项标记为估计覆盖。扫描覆盖需读取原始 FITS 时钟。下载器在保存前校验字节数、FITS 结构、观测身份，以及存在时的 FITS 校验和。[下载模块](../Python/solar_toolkit/net/srh.py)
+[实现] 下载计划使用台站匿名 FTP 目录中的文件名时刻，区间包含两端。预览输出 JSON 并报告无法访问的目录。显式启用 `--end-overlap-seconds` 时，每个子阵可加入容差内的第一个后续文件，并将该项标记为估计覆盖。扫描覆盖需读取原始 FITS 时钟。下载器在保存前校验字节数、FITS 结构、观测身份，以及存在时的 FITS 校验和。[下载模块](../src/solar_toolkit/net/srh.py)
 
 ## 重建单帧
 
@@ -41,14 +41,14 @@ Windows 使用 `Apps/run.ps1` 加相同的参数。完整 UTC 时间采用 `YYYY
 |(t_RCP - t_LCP) - expected_delay| <= pair_tolerance
 ```
 
-[实现] 只对包数完整的扫描进行配对，每路原始扫描最多使用一次。跨索引配对将实际 RCP 记录复制到供后端读取的临时副本。I/V 图使用 FITS 太阳投影坐标，PSF 图使用相对角度。输出记录实际扫描索引与迟延。[扫描读取与配对](../Python/solar_toolkit/radio/srh.py) · [成像示例](../Python/examples/radio/srh_single_frame.py)
+[实现] 只对包数完整的扫描进行配对，每路原始扫描最多使用一次。跨索引配对将实际 RCP 记录复制到供后端读取的临时副本。I/V 图使用 FITS 太阳投影坐标，PSF 图使用相对角度。输出记录实际扫描索引与迟延。[扫描读取与配对](../src/solar_toolkit/radio/srh.py) · [成像示例](../examples/radio/srh_single_frame.py)
 
 先按台站说明在单独管理的环境中准备可选后端。示例使用已安装的 `srh_synth` 和 `srhimages`，运行时无需安装任何软件。版本接口参考 `srh_synth` 0.7.10 和 `srhimages` 0.3.4。[台站成像说明](https://radiomag.iszf.irk.ru/books/sibirskii-radiogeliograf/page/sintez-radioizobrazenii-s-pomoshhiu-paketa-srh-synth)
 
 ```bash
 MINIFORGE_CONDA="<miniforge-root>/bin/conda"
 "$MINIFORGE_CONDA" run -n solarphysics_env_latest python \
-  Python/examples/radio/srh_single_frame.py \
+  examples/radio/srh_single_frame.py \
   --input '<raw-FITS>' --frequency-mhz '<MHz>' --scan-index '<index>' \
   --expected-rcp-delay-s '<seconds>' --pair-tolerance-s '<seconds>' \
   --output-dir Local/outputs/srh-single-frame
@@ -69,7 +69,7 @@ MINIFORGE_CONDA="<miniforge-root>/bin/conda"
 
 ## 代码入口
 
-- [SRH 下载计划与传输](../Python/solar_toolkit/net/srh.py)
-- [SRH FITS 元数据与偏振扫描配对](../Python/solar_toolkit/radio/srh.py)
-- [SRH 单帧示例](../Python/examples/radio/srh_single_frame.py)
+- [SRH 下载计划与传输](../src/solar_toolkit/net/srh.py)
+- [SRH FITS 元数据与偏振扫描配对](../src/solar_toolkit/radio/srh.py)
+- [SRH 单帧示例](../examples/radio/srh_single_frame.py)
 - [Apps 命令](../Apps/src/solar_apps/workflows/radio/srh_download.py)

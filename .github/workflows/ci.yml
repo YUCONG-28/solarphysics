@@ -74,7 +74,6 @@ jobs:
             constraints: ""
     defaults:
       run:
-        working-directory: Python
         shell: bash -el {0}
     env:
       PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
@@ -104,26 +103,26 @@ jobs:
 
       - name: Verify declared minimum runtime dependencies
         if: matrix.constraints != ''
-        run: python ../tools/minimum_dependencies.py --verify-installed
+        run: python tools/minimum_dependencies.py --verify-installed
 
       - name: Check committed public source
         run: |
-          python ../tools/public_source_policy.py
-          python ../tools/minimum_dependencies.py
+          python tools/public_source_policy.py
+          python tools/minimum_dependencies.py
 
       - name: Validate sealed environment locks and source bindings offline
-        run: python ../tools/environment_lock.py check --require-artifact-hashes
+        run: python tools/environment_lock.py check --require-artifact-hashes
 
       - name: Verify installed dependencies
         run: python -m pip check
 
       - name: Compile public Python sources
-        run: python -m compileall -q solar_toolkit tests examples/public_api examples/radio examples/sxr
+        run: python -m compileall -q src/solar_toolkit tests examples/public_api examples/radio examples/sxr
 
       - name: Run Ruff
         run: |
-          python -m ruff check solar_toolkit tests examples/public_api examples/radio examples/sxr
-          python -m ruff check --config pyproject.toml ../tools/public_source_policy.py ../tools/build_distributions.py ../tools/installed_library_smoke.py ../tools/minimum_dependencies.py
+          python -m ruff check src/solar_toolkit tests examples/public_api examples/radio examples/sxr
+          python -m ruff check --config pyproject.toml tools/public_source_policy.py tools/build_distributions.py tools/installed_library_smoke.py tools/minimum_dependencies.py
 
       - name: Run public Python tests
         run: python -m pytest tests -ra --junitxml "$RUNNER_TEMP/python-tests.xml"
@@ -137,7 +136,7 @@ jobs:
           python examples/sxr/sxr_example.py --output-dir "$RUNNER_TEMP/sxr-example"
 
       - name: Validate wheel and source distribution roundtrip
-        run: python ../tools/build_distributions.py --project . --output-dir "$RUNNER_TEMP/library-distributions"
+        run: python tools/build_distributions.py --project . --output-dir "$RUNNER_TEMP/library-distributions"
 
       - name: Install rebuilt wheel in an independent Miniforge environment
         run: |
@@ -145,7 +144,7 @@ jobs:
           conda run --no-capture-output --prefix "$RUNNER_TEMP/library-install" python -m pip install "$RUNNER_TEMP"/library-distributions/rebuilt/*.whl
           conda run --no-capture-output --prefix "$RUNNER_TEMP/library-install" python -m pip check
           cd "$RUNNER_TEMP"
-          conda run --no-capture-output --prefix "$RUNNER_TEMP/library-install" python -I "$GITHUB_WORKSPACE/tools/installed_library_smoke.py" --examples "$GITHUB_WORKSPACE/Python/examples" --output-dir "$RUNNER_TEMP/installed-examples"
+          conda run --no-capture-output --prefix "$RUNNER_TEMP/library-install" python -I "$GITHUB_WORKSPACE/tools/installed_library_smoke.py" --examples "$GITHUB_WORKSPACE/examples" --output-dir "$RUNNER_TEMP/installed-examples"
 
   sealed-linux-environment:
     name: Sealed Linux environment (3.14)
@@ -175,7 +174,7 @@ jobs:
         run: |
           conda create --yes --name solarphysics_lock --file environment/locks/linux-64-py314/conda-explicit.txt
           conda run --no-capture-output -n solarphysics_lock python -m pip install --only-binary=:all: --require-hashes -r environment/locks/linux-64-py314/pip-hashed.txt
-          conda run --no-capture-output -n solarphysics_lock python -m pip install --no-deps --no-build-isolation -e Python -e Apps
+          conda run --no-capture-output -n solarphysics_lock python -m pip install --no-deps --no-build-isolation -e . -e Apps
 
       - name: Verify replayed runtime against the lock
         run: |
@@ -183,7 +182,7 @@ jobs:
 
       - name: Exercise the sealed scientific runtime including optional ML
         run: |
-          conda run --no-capture-output -n solarphysics_lock python -m pytest Python/tests -ra --basetemp "$RUNNER_TEMP/sealed-tests" --junitxml "$RUNNER_TEMP/sealed-tests.xml"
+          conda run --no-capture-output -n solarphysics_lock python -m pytest tests -ra --basetemp "$RUNNER_TEMP/sealed-tests" --junitxml "$RUNNER_TEMP/sealed-tests.xml"
 
   apps-miniforge:
     name: Apps (Windows Miniforge)
@@ -216,7 +215,7 @@ jobs:
           conda run --no-capture-output -n solarphysics_env_latest `
             python -m pip install --upgrade pip
           conda run --no-capture-output -n solarphysics_env_latest `
-            python -m pip install -e ".\Python[quality-ml]"
+            python -m pip install -e ".[quality-ml]"
           conda run --no-capture-output -n solarphysics_env_latest `
             python -m pip install -e ".\Apps[dev]"
           conda run --no-capture-output -n solarphysics_env_latest `
@@ -254,7 +253,7 @@ jobs:
       - name: Verify compressed FITS and CSO file lifetimes on Windows
         run: |
           conda run --no-capture-output -n solarphysics_env_latest `
-            python -m pytest Python\tests\test_compressed_fits_io.py Python\tests\test_cso_native.py -ra `
+            python -m pytest tests\test_compressed_fits_io.py tests\test_cso_native.py -ra `
               --basetemp Local\tmp\pytest-fits-ci
 
       - name: Run offline Apps health matrix
@@ -297,7 +296,7 @@ jobs:
         run: |
           $env:SOLAR_MINIFORGE_ROOT = $env:CONDA
           conda run --no-capture-output -n solarphysics_env_latest `
-            python tools/build_distributions.py --project Python --output-dir "$env:RUNNER_TEMP/library-distributions"
+            python tools/build_distributions.py --project . --output-dir "$env:RUNNER_TEMP/library-distributions"
           if ($LASTEXITCODE -ne 0) { throw "Library distribution rebuild failed" }
           Set-Location -LiteralPath $env:RUNNER_TEMP
           $wheels = @(Get-ChildItem -File -Path "library-distributions/rebuilt/*.whl", "apps-distributions/rebuilt/*.whl" | Select-Object -ExpandProperty FullName)
@@ -343,7 +342,7 @@ jobs:
           conda run --no-capture-output -n solarphysics_env_latest \
             python -m pip install --upgrade pip
           conda run --no-capture-output -n solarphysics_env_latest \
-            python -m pip install -e "./Python[quality-ml]"
+            python -m pip install -e ".[quality-ml]"
           conda run --no-capture-output -n solarphysics_env_latest \
             python -m pip install -e "./Apps[dev]"
           conda run --no-capture-output -n solarphysics_env_latest \
@@ -405,7 +404,7 @@ jobs:
           set -euo pipefail
           export SOLAR_MINIFORGE_ROOT="$CONDA"
           conda run --no-capture-output -n solarphysics_env_latest \
-            python tools/build_distributions.py --project Python --output-dir "$RUNNER_TEMP/library-distributions"
+            python tools/build_distributions.py --project . --output-dir "$RUNNER_TEMP/library-distributions"
           cd "$RUNNER_TEMP"
           conda run --no-capture-output -n solarphysics_env_latest \
             python -I -m pip install --no-index --no-deps --force-reinstall \

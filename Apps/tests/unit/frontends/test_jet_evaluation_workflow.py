@@ -11,7 +11,7 @@ from solar_toolkit.map.jet_annotations import JetDocument, save_session
 
 def test_bundle_comparison_export_and_self_repeat_rejection(tmp_path):
     # Reuse the deterministic FITS fixture, not a private observation or snapshot.
-    source = Path(__file__).resolve().parents[4] / "Python/tests/test_jet_extraction.py"
+    source = Path(__file__).resolve().parents[4] / "tests/test_jet_extraction.py"
     spec = importlib.util.spec_from_file_location("jet_fixture", source)
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)

@@ -17,7 +17,7 @@ the dependency direction and public-source boundary.
 | Owned here | Belongs elsewhere |
 | --- | --- |
 | Which APIs each native page and retained interface adapts | Command syntax, launcher options and installation: [Apps guide](../README.md) |
-| The native execution model, shared services and parameter catalogs | Reusable calculations and their validity: [library guide](../../Python/README.md) |
+| The native execution model, shared services and parameter catalogs | Reusable calculations and their validity: [library guide](../../docs/library.md) |
 | Private persistence formats and the `Local/` runtime layout | Repository partitions and the forbidden dependency directions: [ARCHITECTURE.md](../../ARCHITECTURE.md) |
 | Display contracts and compatibility aliases | Environment locks and exact replay: [environment guide](../../environment/README.md) |
 | Workflow maintenance boundaries | Checks, health reports and release stages: [Apps development](development.md) |
@@ -227,7 +227,7 @@ exchanged through one coordinator and a rebuildable private SQLite index.
 - [Apps guide](../README.md) — installation, command hierarchy, themes and troubleshooting.
 - [Apps development](development.md) — environment, checks, health reports and release stages.
 - [ARCHITECTURE.md](../../ARCHITECTURE.md) — repository partitions and the dependency diagram.
-- [Library guide](../../Python/README.md) — `solar_toolkit` boundary and API surface.
+- [Library guide](../../docs/library.md) — `solar_toolkit` boundary and API surface.
 - [Environment guide](../../environment/README.md) — platform locks and exact replay.
 - [AIA/radio guide](../../docs/aia_radio_composite.md) — composite inputs, controls and output files.
 - [Technical guides](../../docs/README.md) — methods and scientific contracts.

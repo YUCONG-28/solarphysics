@@ -313,8 +313,8 @@ def test_launcher_rejects_historical_backup_before_starting_python() -> None:
 @pytest.mark.skipif(os.name != "nt", reason="PowerShell launcher is Windows-only")
 @pytest.mark.parametrize(
     "working_directory",
-    [REPO_ROOT, REPO_ROOT / "Python"],
-    ids=["repository-root", "python-directory"],
+    [REPO_ROOT, REPO_ROOT / "src"],
+    ids=["repository-root", "source-directory"],
 )
 def test_launcher_runs_from_the_current_supported_miniforge(
     working_directory: Path,

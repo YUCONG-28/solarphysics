@@ -3,7 +3,7 @@
 [English](CONTRIBUTING.md) | [简体中文](CONTRIBUTING.zh-CN.md) | [首页](README.zh-CN.md)
 
 本仓库维护可组合的科学基础模块、少量合成示例和应用适配。
-科学计算放在 `Python/solar_toolkit`，界面和任务组织放在 `Apps/solar_apps`，
+科学计算放在 `src/solar_toolkit`，界面和任务组织放在 `Apps/solar_apps`，
 通用维护工具放在 `tools`。保留公开接口和 [组件许可](LICENSING.md)。
 
 ## 准备环境
@@ -14,17 +14,17 @@
 
 ```bash
 MINIFORGE_CONDA="<miniforge-root>/bin/conda"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e './Python[dev]'
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e '.[dev]'
 ```
 
 Windows PowerShell 对应命令：
 
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
-& $Conda run -n solarphysics_env_latest python -m pip install -e ".\Python[dev]"
+& $Conda run -n solarphysics_env_latest python -m pip install -e ".[dev]"
 ```
 
-选装依赖与科学接口要求见 [库开发说明](Python/CONTRIBUTING.md)。
+选装依赖与科学接口要求见 [库开发说明](docs/library-contributing.md)。
 应用开发使用 Python 3.14，按照 [Apps 开发说明](Apps/docs/development.md)
 安装应用依赖。平台锁及重放方式见 [环境说明](environment/README.md)。
 
@@ -40,13 +40,13 @@ $Conda = "<miniforge-root>\Scripts\conda.exe"
 
 ```bash
 pytest_tmp="Local/tmp/pytest-library-$(date +%s)-$$"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pytest Python/tests --basetemp "$pytest_tmp"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m ruff check --config Python/pyproject.toml Python/solar_toolkit Python/tests
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pytest tests --basetemp "$pytest_tmp"
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m ruff check --config pyproject.toml src/solar_toolkit tests
 "$MINIFORGE_CONDA" run -n solarphysics_env_latest python tools/public_source_policy.py --staged
 ```
 
 相关应用测试、产物构建和独立安装检查分别见
-[Apps 开发说明](Apps/docs/development.md) 与 [库开发说明](Python/CONTRIBUTING.md)。
+[Apps 开发说明](Apps/docs/development.md) 与 [库开发说明](docs/library-contributing.md)。
 分支、快捷保存和维护工具见 [开发流程](WORKFLOW_README.md)。
 
 可选的仓库级 pre-commit 检查也通过 Miniforge 执行。首次运行会下载配置的

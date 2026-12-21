@@ -69,7 +69,7 @@ Deliberately out of scope:
 ### Native CSO polarization
 
 The following example reads the synthetic observation produced by the
-[radio example](../Python/examples/radio/README.md). Run it from the repository
+[radio example](../examples/radio/README.md). Run it from the repository
 root, replacing the input and output paths with your local paths. On Windows use
 `Apps/run.ps1` with the same workflow arguments.
 

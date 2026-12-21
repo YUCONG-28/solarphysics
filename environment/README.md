@@ -75,7 +75,7 @@ TARGET_ENV="solarphysics_lock_candidate"
 export SOLAR_MINIFORGE_ROOT="<miniforge-root>"
 export SOLAR_APPS_ALLOW_LOCK_CANDIDATE=1
 "$CONDA" env create -n "$TARGET_ENV" -f Apps/environment.miniforge.yml
-"$CONDA" run -n "$TARGET_ENV" python -m pip install -e "./Python[dev,quality-ml]"
+"$CONDA" run -n "$TARGET_ENV" python -m pip install -e ".[dev,quality-ml]"
 "$CONDA" run -n "$TARGET_ENV" python -m pip install -e "./Apps[dev]"
 "$CONDA" run -n "$TARGET_ENV" python -m pip check
 ```
@@ -174,7 +174,7 @@ export SOLAR_APPS_ALLOW_LOCK_REPLAY=1
 "$CONDA" run -n "$REPLAY_ENV" python -m pip install \
   --no-deps \
   --no-build-isolation \
-  --editable ./Python \
+  --editable . \
   --editable ./Apps
 "$CONDA" run -n "$REPLAY_ENV" python -m pip check
 "$CONDA" run -n "$REPLAY_ENV" python tools/environment_lock.py verify-runtime \
@@ -202,6 +202,6 @@ source rebinding changes that digest even when the artifacts remain unchanged.
 ## Related documents
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — runtime boundary and partitions.
-- [Python/README.md](../Python/README.md) — library install and verification.
+- [docs/library.md](../docs/library.md) — library install and verification.
 - [Apps/README.md](../Apps/README.md) — application environment requirements.
 - [docs/writing-standard.md](../docs/writing-standard.md) — documented claim classes.

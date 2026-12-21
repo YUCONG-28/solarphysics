@@ -17,10 +17,10 @@
 | 太阳图像 | AIA/HMI 归一化、掩码、地图几何及 CME 差分 |
 | 射电分析 | 频谱读取、源拟合、重投影、ROI 统计和轨迹 |
 | X 射线时间序列 | SXR 读取、平滑、导数及预计算亮温的显示 |
-| 模型 | Gaussian 模型；[全球 PFSS](Python/solar_toolkit/modeling/pfss/README.md) 需要另装后端和有效的全球径向边界 |
-| 质量诊断 | 规则证据；学习诊断需要显式标签及独立的 [选装依赖](Python/README.md#install) |
+| 模型 | Gaussian 模型；[全球 PFSS](src/solar_toolkit/modeling/pfss/README.md) 需要另装后端和有效的全球径向边界 |
+| 质量诊断 | 规则证据；学习诊断需要显式标签及独立的 [选装依赖](docs/library.md#install) |
 
-[接口索引](Python/docs/FUNCTION_MAP.md) 说明输入、单位和失败行为。
+[接口索引](docs/FUNCTION_MAP.md) 说明输入、单位和失败行为。
 定标方法与物理模型假设由使用者根据自己的数据选择。
 
 ## 从基础模块开始
@@ -34,8 +34,8 @@ macOS/Linux：
 ```bash
 MINIFORGE_CONDA="<miniforge-root>/bin/conda"
 "$MINIFORGE_CONDA" create -n solarphysics_env_latest -c conda-forge python=3.14 pip
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e ./Python
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python Python/examples/public_api/time_matching_example.py
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install .
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python examples/public_api/time_matching_example.py
 ```
 
 Windows PowerShell：
@@ -43,8 +43,8 @@ Windows PowerShell：
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
 & $Conda create -n solarphysics_env_latest -c conda-forge python=3.14 pip
-& $Conda run -n solarphysics_env_latest python -m pip install -e .\Python
-& $Conda run -n solarphysics_env_latest python Python/examples/public_api/time_matching_example.py
+& $Conda run -n solarphysics_env_latest python -m pip install .
+& $Conda run -n solarphysics_env_latest python examples/public_api/time_matching_example.py
 ```
 
 若同名环境已存在，先检查其中的 Python 版本，跳过 `create` 命令。
@@ -68,12 +68,12 @@ print(nearest_time_index(target, samples))  # 0
 
 | 需求 | 入口 |
 | --- | --- |
-| 查找模块、安装和验证科学库 | [Python 使用说明](Python/README.md) |
-| 查找公共接口及兼容入口 | [接口索引](Python/docs/FUNCTION_MAP.md) |
-| 从小型确定性示例开始 | [公共 API 示例](Python/examples/public_api/README.md) |
-| 组合频谱读取、时间匹配与显示 | [射电示例](Python/examples/radio/README.md) |
-| 读取用户提供的 EUVI 图像 | [STEREO 示例](Python/examples/stereo/README.md) |
-| 组合 SXR 数据读取与曲线绘制 | [SXR 示例](Python/examples/sxr/README.md) |
+| 查找模块、安装和验证科学库 | [Python 使用说明](docs/library.md) |
+| 查找公共接口及兼容入口 | [接口索引](docs/FUNCTION_MAP.md) |
+| 从小型确定性示例开始 | [公共 API 示例](examples/public_api/README.md) |
+| 组合频谱读取、时间匹配与显示 | [射电示例](examples/radio/README.md) |
+| 读取用户提供的 EUVI 图像 | [STEREO 示例](examples/stereo/README.md) |
+| 组合 SXR 数据读取与曲线绘制 | [SXR 示例](examples/sxr/README.md) |
 
 示例生成的数据和输出保存在仓库的 `Local/` 或仓库外的用户指定目录。示例中的合成输入只用于
 说明接口和检查软件行为，不构成真实观测证据。
@@ -94,7 +94,8 @@ Windows 使用 `Apps\run.ps1 frontend app-v1`。应用展示需要使用者明�
 
 | 目录 | 内容 |
 | --- | --- |
-| `Python/` | 可独立安装的科学基础库、测试和小型示例 |
+| `src/solar_toolkit/` | 可独立安装的科学库 |
+| `tests/`、`examples/` | 回归测试和可运行示例 |
 | `Apps/` | 应用展示、界面适配、工作流与测试 |
 | `tools/` | 通用代码维护和数据集合清单工具 |
 | `environment/` | 按平台记录的依赖锁及重放工具说明 |
@@ -115,15 +116,15 @@ Windows 使用 `Apps\run.ps1 frontend app-v1`。应用展示需要使用者明�
 适用范围见 [环境说明](environment/README.md)。
 
 日常分支、提交和分阶段发布的维护说明见 [开发流程](WORKFLOW_README.md)。
-已有使用者可查阅 [迁移说明](docs/migration.md) 和 [变更记录](Python/CHANGELOG.md)。
+已有使用者可查阅 [迁移说明](docs/migration.md) 和 [变更记录](CHANGELOG.md)。
 
 ## 许可与引用
 
 自有的根目录文件、`tools/`、`docs/` 和 `environment/` 适用根目录
-[MIT 许可](LICENSE)。科学库保留 [Python/LICENSE](Python/LICENSE)。
+[MIT 许可](LICENSE)。科学库保留 [src/LICENSE](src/LICENSE)。
 Apps 包含 MIT 源码、GPL-3.0-only 的 App 1.0 源码及 MPL-2.0 媒体资源；
 再分发前请阅读 [组件许可范围](LICENSING.md)。
 
 作者 Y. Li（山东大学）的引用元数据见根目录 [CITATION.cff](CITATION.cff)，
-科学库另有 [分区引用信息](Python/CITATION.cff)。引用时注明实际使用的版本或
+科学库另有 [分区引用信息](src/CITATION.cff)。引用时注明实际使用的版本或
 提交；这些文件不表示项目已获得 DOI。

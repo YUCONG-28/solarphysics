@@ -121,8 +121,7 @@ def test_version_bump_rejects_malformed() -> None:
 
 
 def test_changelog_release_block_rewrites_in_order(tmp_path: Path) -> None:
-    changelog = tmp_path / "Python" / "CHANGELOG.md"
-    changelog.parent.mkdir(parents=True)
+    changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text(
         "# Changelog\n\n"
         "## 0.3.0\n\n- shipped\n\n"
@@ -143,8 +142,7 @@ def test_changelog_release_block_rewrites_in_order(tmp_path: Path) -> None:
 
 
 def test_changelog_release_block_requires_unreleased(tmp_path: Path) -> None:
-    changelog = tmp_path / "Python" / "CHANGELOG.md"
-    changelog.parent.mkdir(parents=True)
+    changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text("# Changelog\n\n## 0.3.0\n\n- shipped\n", encoding="utf-8")
     with pytest.raises(RuntimeError):
         release._changelog_release_block(tmp_path, "0.3.1")

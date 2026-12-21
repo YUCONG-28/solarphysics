@@ -6,7 +6,7 @@
 
 This repository maintains composable scientific modules, a small set of
 synthetic examples and application adapters. Scientific calculations belong in
-`Python/solar_toolkit`, interfaces and orchestration in `Apps/solar_apps`, and
+`src/solar_toolkit`, interfaces and orchestration in `Apps/solar_apps`, and
 general maintenance utilities in `tools`. Preserve public interfaces and
 retain [component licenses](LICENSING.md).
 
@@ -22,17 +22,17 @@ Install the library development dependencies:
 
 ```bash
 MINIFORGE_CONDA="<miniforge-root>/bin/conda"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e './Python[dev]'
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pip install -e '.[dev]'
 ```
 
 The equivalent Windows PowerShell command is:
 
 ```powershell
 $Conda = "<miniforge-root>\Scripts\conda.exe"
-& $Conda run -n solarphysics_env_latest python -m pip install -e ".\Python[dev]"
+& $Conda run -n solarphysics_env_latest python -m pip install -e ".[dev]"
 ```
 
-See [library development](Python/CONTRIBUTING.md) for optional dependencies
+See [library development](docs/library-contributing.md) for optional dependencies
 and scientific interface requirements. Application development requires Python
 3.14; install its dependencies using the
 [Apps development guide](Apps/docs/development.md). Platform locks and replay
@@ -57,13 +57,13 @@ dedicated to this run:
 
 ```bash
 pytest_tmp="Local/tmp/pytest-library-$(date +%s)-$$"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pytest Python/tests --basetemp "$pytest_tmp"
-"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m ruff check --config Python/pyproject.toml Python/solar_toolkit Python/tests
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m pytest tests --basetemp "$pytest_tmp"
+"$MINIFORGE_CONDA" run -n solarphysics_env_latest python -m ruff check --config pyproject.toml src/solar_toolkit tests
 "$MINIFORGE_CONDA" run -n solarphysics_env_latest python tools/public_source_policy.py --staged
 ```
 
 See [Apps development](Apps/docs/development.md) for application checks and
-[library development](Python/CONTRIBUTING.md) for distribution builds and
+[library development](docs/library-contributing.md) for distribution builds and
 independent installation checks. The [maintenance workflow](WORKFLOW_README.md)
 covers branches, quick saves and maintenance tools.
 

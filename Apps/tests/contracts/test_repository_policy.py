@@ -11,7 +11,7 @@ import yaml
 APPS_ROOT = Path(__file__).resolve().parents[2]
 REPO_ROOT = APPS_ROOT.parent
 APP_PACKAGE = APPS_ROOT / "src" / "solar_apps"
-PYTHON_PACKAGE = REPO_ROOT / "Python" / "solar_toolkit"
+PYTHON_PACKAGE = REPO_ROOT / "src" / "solar_toolkit"
 
 PRIVATE_IGNORE_RULES = {
     "/Local/",
@@ -115,11 +115,15 @@ def test_miniforge_setup_and_editable_install_order_are_explicit() -> None:
     workflow = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8"
     )
-    python_install = 'python -m pip install -e ".\\Python[quality-ml]"'
-    apps_install = 'python -m pip install -e ".\\Apps[dev]"'
-    assert workflow.count(python_install) == 1
-    assert workflow.count(apps_install) == 1
-    assert workflow.index(python_install) < workflow.index(apps_install)
+    jobs = yaml.safe_load(workflow)["jobs"]
+    for name in ("apps-miniforge", "apps-macos-miniforge"):
+        commands = "\n".join(step.get("run", "") for step in jobs[name]["steps"])
+        commands = commands.replace("\\", "/")
+        python_install = 'python -m pip install -e ".[quality-ml]"'
+        apps_install = 'python -m pip install -e "./Apps[dev]"'
+        assert commands.count(python_install) == commands.count(apps_install) == 1
+        assert commands.index(python_install) < commands.index(apps_install)
+        assert commands.index(apps_install) < commands.index("installed_apps_smoke.py")
 
 
 def test_apps_has_no_historical_manifest_or_legacy_tree() -> None:
