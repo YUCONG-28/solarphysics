@@ -13,6 +13,8 @@ from astropy.io import fits
 from astropy.time import Time
 from astropy.wcs import WCS
 
+from solar_toolkit.io import observation_stamp
+
 from .muser import hpc_grid
 from .muser_comparison import FrameRef, load_dart_sum, pair_dart
 
@@ -44,8 +46,6 @@ class _Entry:
 
 def observation_seconds(header):
     """Legacy seconds view of the exact canonical FITS observation timestamp."""
-    from .time_matching import observation_stamp
-
     try:
         stamp = observation_stamp(header)
     except ValueError as exc:
@@ -90,8 +90,6 @@ def _index(directory):
     for path in paths:
         try:
             hdu, header = _header(path)
-            from .time_matching import observation_stamp
-
             stamp = observation_stamp(header)
             seconds = float(Time(stamp.utc, scale="utc").unix)
             entries.append(_Entry(path, seconds, stamp.source, hdu, header, stamp))

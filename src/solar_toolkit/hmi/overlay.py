@@ -78,15 +78,13 @@ def run_overlay_workflow(
         monitor_memory_usage,
         optimized_gc_collect,
     )
+    from solar_toolkit.aia.operations import normalize_aia_exposure
     from solar_toolkit.hmi.processing import (
         create_magnetic_contour_levels,
         process_hmi_magnetic_field,
     )
     from solar_toolkit.io.discovery import get_sorted_fits_files
-    from solar_toolkit.map.operations import (
-        align_maps_to_reference,
-        normalize_aia_exposure,
-    )
+    from solar_toolkit.map.operations import align_maps_to_reference
     from solar_toolkit.time.formatting import (
         format_time_for_display,
     )

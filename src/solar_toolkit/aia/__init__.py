@@ -13,6 +13,7 @@ from __future__ import annotations
 from importlib import import_module
 
 from .config import AIAConfig
+from .operations import create_aia_submap, normalize_aia_exposure
 from .processor import process_aia_fits
 
 _SUBMODULES = {
@@ -21,10 +22,17 @@ _SUBMODULES = {
     "difference": "solar_toolkit.aia.difference",
     "io": "solar_toolkit.aia.io",
     "mosaic": "solar_toolkit.aia.mosaic",
+    "operations": "solar_toolkit.aia.operations",
     "processor": "solar_toolkit.aia.processor",
 }
 
-__all__ = ["AIAConfig", "process_aia_fits", *_SUBMODULES]
+__all__ = [
+    "AIAConfig",
+    "create_aia_submap",
+    "normalize_aia_exposure",
+    "process_aia_fits",
+    *_SUBMODULES,
+]
 
 
 def __getattr__(name: str):

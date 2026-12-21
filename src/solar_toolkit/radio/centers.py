@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 from astropy.io import fits
 
+from solar_toolkit.io import observation_stamp
 from solar_toolkit.time import TimeStamp, normalize_time
 
 try:  # pragma: no cover - SciPy is expected in the project env, but optional here.
@@ -345,8 +346,6 @@ def parse_time_from_filename(path: Path) -> datetime | None:
 
 def parse_observation_time(path: Path, header: fits.Header) -> datetime | None:
     """Read an observation timestamp; creation DATE is not an observing time."""
-    from .time_matching import observation_stamp
-
     try:
         stamp = observation_stamp(
             header,
@@ -774,8 +773,6 @@ def maybe_make_sum_images(
 ) -> list[RadioImage]:
     """Synthesize only compatible, monotone one-to-one LCP/RCP observations."""
     from solar_toolkit.time import TimeFrame, monotone_one_to_one, normalize_time
-
-    from .time_matching import observation_stamp
 
     def frames(pol):
         result = []

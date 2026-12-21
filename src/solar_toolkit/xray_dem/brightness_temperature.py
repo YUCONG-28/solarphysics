@@ -10,9 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from solar_toolkit.io import read_fits_data_header
+from solar_toolkit.io import observation_stamp, read_fits_data_header
 from solar_toolkit.map.coordinates import hpc_pixel_coordinates, hpc_world_bounds
-from solar_toolkit.radio.time_matching import observation_stamp
 from solar_toolkit.time import extract_timestamp_from_filename
 
 

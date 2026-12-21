@@ -13,6 +13,7 @@ from solar_toolkit.time import (
     normalize_time,
 )
 
+from .geometry import hpc_ray, project_hpc, triangulate_rays
 from .jet_annotations import pixel_hpc
 from .jet_viewpoint import observer
 
@@ -86,11 +87,11 @@ def pair_frames(records, master="auto", band=None):
         status = (
             "no_other_frame"
             if not paired
-            else "cadence_unavailable"
-            if tolerance is None
-            else "matched"
-            if within
-            else "outside_tolerance"
+            else (
+                "cadence_unavailable"
+                if tolerance is None
+                else "matched" if within else "outside_tolerance"
+            )
         )
         out = {
             "master_id": row.master_frame.frame_id,
@@ -99,12 +100,16 @@ def pair_frames(records, master="auto", band=None):
             "output_instrument": plan.output_source_id,
             "output_utc": row.time.utc,
             "reference_instrument": other,
-            "AIA": row.selections["AIA"].frame.payload
-            if row.selections["AIA"].frame
-            else None,
-            "EUVI": row.selections["EUVI"].frame.payload
-            if row.selections["EUVI"].frame
-            else None,
+            "AIA": (
+                row.selections["AIA"].frame.payload
+                if row.selections["AIA"].frame
+                else None
+            ),
+            "EUVI": (
+                row.selections["EUVI"].frame.payload
+                if row.selections["EUVI"].frame
+                else None
+            ),
             "tolerance_s": float(tolerance) if tolerance is not None else None,
             "status": status,
             "within_tolerance": within,
@@ -131,12 +136,6 @@ def pair_frames(records, master="auto", band=None):
 
 def geometry_precheck(documents):
     """Return residual evidence, never infer correspondence/3-sigma validity."""
-    from solar_toolkit.radio.source_geometry import (
-        hpc_ray,
-        project_hpc,
-        triangulate_rays,
-    )
-
     if len(documents) != 2 or any(d is None for d in documents):
         return {"geometry_valid": False, "issues": ["missing_view"], "points": []}
     if documents[0].sha256 == documents[1].sha256:

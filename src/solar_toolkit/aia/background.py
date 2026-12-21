@@ -18,10 +18,14 @@ import pandas as pd
 from astropy.io import fits
 
 from solar_toolkit._utils.numeric import numeric_data
-from solar_toolkit.io import materialize_fits, resolve_fits_path, scan_fits
+from solar_toolkit.io import (
+    materialize_fits,
+    observation_stamp,
+    resolve_fits_path,
+    scan_fits,
+)
 from solar_toolkit.io.fits import _check_identity, _file_identity
 from solar_toolkit.map.coordinates import hpc_world_bounds, hpc_world_to_pixel
-from solar_toolkit.radio.time_matching import observation_stamp
 from solar_toolkit.time import extract_timestamp_from_filename
 
 __all__ = [

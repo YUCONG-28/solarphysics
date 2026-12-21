@@ -8,10 +8,54 @@ English: Read a data array and copied header from a selected FITS HDU.
 from __future__ import annotations
 
 import gzip
+import re
 import shutil
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+
+from solar_toolkit.time import TimeStamp, normalize_time
+
+
+def observation_stamp(header, *, path=None, fallback_parser=None) -> TimeStamp:
+    """Read a FITS observation time without modifying the input header.
+
+    Try T_OBS, DATE-OBS and DATE_OBS in order, combining a date with
+    TIME-OBS or TIME_OBS when needed. A timestamp's explicit scale takes
+    precedence over TIMESYS. Return a TimeStamp with UTC and TAI nanoseconds.
+    If no card contains a usable time, call fallback_parser(str(path)) only
+    when both arguments are supplied. Raise ValueError for a missing time.
+    """
+
+    for key in ("T_OBS", "DATE-OBS", "DATE_OBS"):
+        value = str(header.get(key, "")).strip().strip("'")
+        if not value:
+            continue
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            clock = str(header.get("TIME-OBS", header.get("TIME_OBS", ""))).strip()
+            if not clock:
+                continue
+            value = f"{value}T{clock}"
+        if not (
+            re.search(r"\d{2}:\d{2}:\d{2}", value)
+            or re.match(r"\d{14}", value)
+            or re.search(r"T\d{6}", value)
+        ):
+            continue
+        scale = (
+            None
+            if re.search(r"(?:_(?:TAI|UTC)|\s+(?:TAI|UTC)|Z)$", value, re.IGNORECASE)
+            else header.get("TIMESYS")
+        )
+        try:
+            return normalize_time(value, source=key, scale=scale)
+        except (ValueError, TypeError):
+            continue
+    if path is not None and fallback_parser is not None:
+        value = fallback_parser(str(path))
+        if value is not None:
+            return normalize_time(value, source="filename")
+    raise ValueError(f"No complete observation timestamp: {path or 'FITS header'}")
 
 
 def resolve_fits_path(path: str | Path) -> Path:
@@ -113,4 +157,9 @@ def _read_solar_map(path: str | Path):
     return sunpy.map.Map(data, header)
 
 
-__all__ = ["materialize_fits", "read_fits_data_header", "resolve_fits_path"]
+__all__ = [
+    "materialize_fits",
+    "observation_stamp",
+    "read_fits_data_header",
+    "resolve_fits_path",
+]

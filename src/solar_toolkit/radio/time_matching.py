@@ -13,12 +13,12 @@ from pathlib import Path
 import numpy as np
 from astropy.io import fits
 
+from solar_toolkit.io import observation_stamp
 from solar_toolkit.time import (
     TimeFrame,
     TimeStamp,
     filter_time_frames,
     monotone_one_to_one,
-    normalize_time,
 )
 
 __all__ = [
@@ -52,40 +52,6 @@ _GRID_KEYS = (
     "CD2_1",
     "CD2_2",
 )
-
-
-def observation_stamp(header, *, path=None, fallback_parser=None) -> TimeStamp:
-    """Read a complete observation timestamp, then an explicit filename fallback."""
-
-    for key in ("T_OBS", "DATE-OBS", "DATE_OBS"):
-        value = str(header.get(key, "")).strip().strip("'")
-        if not value:
-            continue
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            clock = str(header.get("TIME-OBS", header.get("TIME_OBS", ""))).strip()
-            if not clock:
-                continue
-            value = f"{value}T{clock}"
-        if not (
-            re.search(r"\d{2}:\d{2}:\d{2}", value)
-            or re.match(r"\d{14}", value)
-            or re.search(r"T\d{6}", value)
-        ):
-            continue
-        scale = (
-            None
-            if re.search(r"(?:_(?:TAI|UTC)|\s+(?:TAI|UTC)|Z)$", value, re.IGNORECASE)
-            else header.get("TIMESYS")
-        )
-        try:
-            return normalize_time(value, source=key, scale=scale)
-        except (ValueError, TypeError):
-            continue
-    if path is not None and fallback_parser is not None:
-        value = fallback_parser(str(path))
-        if value is not None:
-            return normalize_time(value, source="filename")
-    raise ValueError(f"No complete observation timestamp: {path or 'FITS header'}")
 
 
 def index_radio_frames(
@@ -264,9 +230,11 @@ def index_radio_frames(
                             for card in header.cards
                         )
                         header_values = {
-                            key: list(header[key])
-                            if key in {"COMMENT", "HISTORY"}
-                            else header[key]
+                            key: (
+                                list(header[key])
+                                if key in {"COMMENT", "HISTORY"}
+                                else header[key]
+                            )
                             for key in header
                         }
                         payload = {
@@ -418,12 +386,12 @@ def selection_metadata(row, *, source_ids=None, plan=None) -> dict:
             continue
         selected[source_id] = {
             "frame_id": selection.frame.frame_id if selection.frame else None,
-            "actual_time_utc": selection.frame.time.utc + "Z"
-            if selection.frame
-            else None,
-            "actual_time_tai_ns": selection.frame.time.tai_ns
-            if selection.frame
-            else None,
+            "actual_time_utc": (
+                selection.frame.time.utc + "Z" if selection.frame else None
+            ),
+            "actual_time_tai_ns": (
+                selection.frame.time.tai_ns if selection.frame else None
+            ),
             "delta_ns": selection.delta_ns,
             "within_tolerance": selection.within_tolerance,
             "reused": selection.reused,
@@ -457,9 +425,10 @@ def materialize_radio_frame(frame: TimeFrame):
     def load(payload):
         if payload.get("pair_members"):
             values = [load(member) for member in payload["pair_members"]]
-            return sum((value[0] for value in values[1:]), values[0][0].copy()), values[
-                0
-            ][1]
+            return (
+                sum((value[0] for value in values[1:]), values[0][0].copy()),
+                values[0][1],
+            )
         path = Path(payload["path"])
         stat = path.stat()
         if (
