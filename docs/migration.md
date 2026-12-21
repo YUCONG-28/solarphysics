@@ -48,6 +48,26 @@ checkout. Check the imported modules' `__file__` paths from a different
 directory, including any long-lived notebook kernels after a restart.
 Keep existing private files in place.
 
+### Scientific imports
+
+The public Python names remain valid. New callers can import directly from
+the module that owns the operation.
+
+| Operation | Existing entry point | Direct import |
+| --- | --- | --- |
+| Read FITS observation time | `radio.time_matching.observation_stamp` | `io.observation_stamp` |
+| Project and intersect sight lines | `radio.source_geometry` | `map.geometry` |
+| Crop AIA maps and normalize exposure | `map.operations` | `aia.operations` |
+| Extract native or time-binned CSO spectra | `radio.cso_extract` | `radio.cso` |
+| Plan and download SRH observations | `net.srh` | Also available through `radio.srh` |
+| Fit and display radio sources | `radio.gaussian` | `radio.gaussian_fit`, `gaussian_diagnostics`, `gaussian_plotting` and `gaussian_io` in the same package |
+
+All paths in the table are relative to `solar_toolkit`. The new
+[SRH example](../examples/radio/srh_response.py) pairs normalized correlations.
+It uses measured circular-polarization times and preserves unmatched slots.
+Keep the distinction between instrumental responses, reconstructed images and
+calibrated flux when interpreting the output.
+
 ### Package installation boundaries
 
 Create the named Miniforge environment before using a fresh checkout; see the

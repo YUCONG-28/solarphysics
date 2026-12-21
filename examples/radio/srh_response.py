@@ -10,7 +10,7 @@ from solar_toolkit.radio.srh_response import pair_srh_responses
 from solar_toolkit.time import normalize_time
 
 
-def main():
+def main(argv=None):
     """Show how an offset in the RCP scan grid affects a response series."""
     scans = SRHRawScans(
         Path("synthetic.fits"),
@@ -39,6 +39,7 @@ def main():
     print("Mean response", result.mean_response)
     print("Half difference", result.half_difference)
     print("Masked slots", result.mask)
+    return 0
 
 
 if __name__ == "__main__":

@@ -59,6 +59,7 @@ def main() -> None:
             "public_api/magnetic_models_example.py",
             ["--output-dir", str(args.output_dir / "magnetic")],
         ),
+        ("radio/srh_response.py", []),
         ("radio/synthetic_radio.py", ["--output-dir", str(args.output_dir / "radio")]),
         ("sxr/sxr_example.py", ["--output-dir", str(args.output_dir / "sxr")]),
     )
