@@ -622,8 +622,8 @@ MODULES: tuple[RadioModuleSpec, ...] = (
                 title="Rebuild Spectrogram Coverage",
                 description=(
                     "Explicitly combine a primary CSO FITS file with selected "
-                    "adjacent FITS files for a same-page Preview. Real gaps longer "
-                    "than one second remain empty; this never runs an upstream action."
+                    "adjacent FITS files for a same-page Preview. Gaps between files "
+                    "remain empty. No upstream action is run."
                 ),
                 preview_adapter="spectrogram-coverage",
                 accepts_artifacts=("cso-data",),

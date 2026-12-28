@@ -47,13 +47,18 @@ def image(path, *, euvi=True):
 
 def test_euvi_preparation_is_once_and_shared_with_display(tmp_path):
     path, pixels = image(tmp_path / "euvi.fits")
-    with patch.object(
-        euvi_preprocessing,
-        "prepare_euvi_map",
-        wraps=euvi_preprocessing.prepare_euvi_map,
-    ) as prepare, patch.object(
-        euvi_preprocessing, "intensity_array", wraps=euvi_preprocessing.intensity_array
-    ) as intensity:
+    with (
+        patch.object(
+            euvi_preprocessing,
+            "prepare_euvi_map",
+            wraps=euvi_preprocessing.prepare_euvi_map,
+        ) as prepare,
+        patch.object(
+            euvi_preprocessing,
+            "intensity_array",
+            wraps=euvi_preprocessing.intensity_array,
+        ) as intensity,
+    ):
         doc = annotations.JetDocument(path)
     assert prepare.call_count == 1
     assert intensity.call_count == 1

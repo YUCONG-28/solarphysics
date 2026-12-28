@@ -10,17 +10,17 @@ AIA 图像上绘制 HMI 磁场等值线。导入本模块不会发现文件或�
 
 from __future__ import annotations
 
-import datetime as dt
 import time
+import warnings
+from bisect import bisect_left
 from pathlib import Path
 
-from solar_toolkit.io import scan_fits
+from solar_toolkit.io import observation_stamp, scan_fits
 from solar_toolkit.io.fits import _read_solar_map as _load_fits_map
-from solar_toolkit.time import elapsed_seconds
+from solar_toolkit.time import TimeStamp, seconds_to_ns
 from solar_toolkit.visualization.image_naming import (
     ImageFilenameSpec,
     build_image_filename,
-    format_utc_filename_time,
 )
 
 DEFAULT_AIA_DIR = Path("data/aia/171")
@@ -32,6 +32,41 @@ DEFAULT_ROI_BOUNDS = (-700.0, -100.0, -100.0, 400.0)
 # (reprojected, copied) map so the expensive reprojection runs once per HMI.
 _HMI_ALIGN_CACHE_MAX_ITEMS = 8
 _HMI_ALIGN_CACHE: dict[tuple[str, str], object] = {}
+
+
+def _timed_files(
+    folder: Path, *, recursive: bool = False
+) -> list[tuple[Path, TimeStamp]]:
+    """Read the observation clock of the same image HDU as the map reader."""
+    from astropy.io import fits
+
+    files = []
+    for path in scan_fits(folder, recursive=recursive):
+        try:
+            with fits.open(path, memmap=False) as hdus:
+                for hdu in hdus:
+                    if (
+                        isinstance(
+                            hdu, (fits.PrimaryHDU, fits.ImageHDU, fits.CompImageHDU)
+                        )
+                        and hdu.shape
+                        and all(hdu.shape)
+                    ):
+                        header = hdus[0].header.copy()
+                        header.update(hdu.header)
+                        break
+                else:
+                    raise ValueError("no image HDU")
+            stamp = observation_stamp(header, path=path)
+            if stamp.source != "T_OBS" and str(header.get("T_OBS", "")).strip():
+                raise ValueError("invalid T_OBS")
+        except (ValueError, OSError, EOFError) as exc:
+            warnings.warn(
+                f"Skipping {path.name}: invalid observation time ({exc})", stacklevel=2
+            )
+            continue
+        files.append((path, stamp))
+    return sorted(files, key=lambda item: item[1].tai_ns)
 
 
 def run_overlay_workflow(
@@ -56,6 +91,10 @@ def run_overlay_workflow(
     """Render AIA/HMI overlays and return successfully generated image paths.
 
     ``roi_bounds`` is required as ``(xmin, ymin, xmax, ymax)`` in arcseconds.
+    Match the nearest FITS T_OBS within max_time_diff_seconds (inclusive SI
+    seconds). When absent, use DATE-OBS or DATE_OBS as recorded, with no
+    inferred exposure offset. Skip invalid clocks with a warning. A record
+    slot (T_REC) or a filename cannot substitute for an observation time.
     The exported historical ROI constant remains available for explicit legacy
     calls. Images use the shared scientific naming contract with observation UTC,
     wavelength and ``magnetic_contour_overlay`` product tokens.
@@ -83,15 +122,11 @@ def run_overlay_workflow(
         create_magnetic_contour_levels,
         process_hmi_magnetic_field,
     )
-    from solar_toolkit.io.discovery import get_sorted_fits_files
     from solar_toolkit.map.operations import align_maps_to_reference
     from solar_toolkit.time.formatting import (
         format_time_for_display,
     )
-    from solar_toolkit.visualization.plotting import (
-        create_figure_with_white_background,
-        setup_chinese_font,
-    )
+    from solar_toolkit.visualization.plotting import setup_chinese_font
 
     setup_chinese_font()
 
@@ -111,12 +146,12 @@ def run_overlay_workflow(
         if not direct_aia_files and default_wave_dir.is_dir()
         else aia_dir
     )
-    aia_files = get_sorted_fits_files(
-        str(aia_search_dir),
+    aia_files = _timed_files(
+        aia_search_dir,
         recursive=not direct_aia_files and aia_search_dir == aia_dir,
     )
     print("Loading HMI files...")
-    hmi_files = get_sorted_fits_files(str(hmi_dir), recursive=True)
+    hmi_files = _timed_files(hmi_dir, recursive=True)
     if not aia_files:
         raise ValueError("No valid FITS files were found in the AIA directory")
     if not hmi_files:
@@ -167,40 +202,41 @@ def run_overlay_workflow(
     ]
 
     monitor_memory_usage("Memory before processing")
-    hmi_index = 0
+    hmi_clock = [stamp.tai_ns for _, stamp in hmi_files]
+    limit_ns = seconds_to_ns(max_time_diff_seconds, nonnegative=True)
     processed_files = 0
     output_paths: list[Path] = []
     start_time = time.time()
-    batch_generated_at = dt.datetime.now(dt.timezone.utc)
     iterator = (
         tqdm(aia_files, desc="Processing", unit="file") if show_progress else aia_files
     )
 
     for sequence, (aia_path, aia_time) in enumerate(iterator, start=1):
-        if hmi_index >= len(hmi_files):
-            print("All HMI files have been processed; stopping")
-            break
-
-        while hmi_index < len(hmi_files) - 1:
-            current_hmi_time = hmi_files[hmi_index][1]
-            next_hmi_time = hmi_files[hmi_index + 1][1]
-            current_diff = abs(elapsed_seconds(current_hmi_time, aia_time))
-            next_diff = abs(elapsed_seconds(next_hmi_time, aia_time))
-            if next_diff < current_diff:
-                hmi_index += 1
-            else:
-                break
-
-        hmi_path, hmi_time = hmi_files[hmi_index]
-        time_diff = abs(elapsed_seconds(hmi_time, aia_time))
-        if time_diff > max_time_diff_seconds:
+        # A duplicate record must not hide a closer observation. On a tie,
+        # choose the earlier instant and then the first file in natural order.
+        pos = bisect_left(hmi_clock, aia_time.tai_ns)
+        nearest = min(
+            hmi_clock[max(0, pos - 1) : pos + 1],
+            key=lambda instant: abs(instant - aia_time.tai_ns),
+        )
+        hmi_path, hmi_time = hmi_files[bisect_left(hmi_clock, nearest)]
+        difference_ns = abs(nearest - aia_time.tai_ns)
+        if difference_ns > limit_ns:
             print(
-                f"Skipping {Path(aia_path).name}: no HMI match within "
-                f"{max_time_diff_seconds:g} s (nearest difference {time_diff:.1f} s)"
+                f"Skipping {aia_path.name}: no HMI match within "
+                f"{limit_ns / 1e9:.9f} s "
+                f"(nearest difference {difference_ns / 1e9:.9f} s)"
             )
             processed_files += 1
             continue
 
+        print(
+            f"AIA {aia_path.name} ({aia_time.source} {aia_time.utc} UTC), "
+            f"HMI {hmi_path.name} ({hmi_time.source} {hmi_time.utc} UTC)"
+        )
+        # The legacy title and filename require a representable UTC datetime.
+        # Never replace a leap second with the wall clock or the next day.
+        filename_time = aia_time.to_datetime()
         figure = None
         try:
             try:
@@ -244,7 +280,7 @@ def run_overlay_workflow(
                 gaussian_sigma,
             )
 
-            figure, axes = create_figure_with_white_background(figsize=figure_size)
+            figure = plt.figure(figsize=figure_size, facecolor="white")
             axes = figure.add_subplot(projection=aligned_aia_map)
             aligned_aia_map.plot(axes=axes, norm=norm)
             aligned_aia_map.draw_grid(axes=axes)
@@ -264,15 +300,8 @@ def run_overlay_workflow(
                 frameon=True,
             )
 
-            title_time = format_time_for_display(aia_time)
+            title_time = format_time_for_display(filename_time)
             axes.set_title(title_time, fontsize=16, pad=34)
-            filename_time = aia_time
-            try:
-                format_utc_filename_time(filename_time)
-                time_source = "observation"
-            except (TypeError, ValueError):
-                filename_time = batch_generated_at
-                time_source = "generated"
             try:
                 channel = f"{int(aligned_aia_map.wavelength.value)}a"
             except Exception:
@@ -284,7 +313,7 @@ def run_overlay_workflow(
                     instrument="aia_hmi",
                     channel=channel,
                     product="magnetic_contour_overlay",
-                    time_source=time_source,
+                    time_source="observation",
                 )
             )
             plt.savefig(output_path, dpi=dpi, bbox_inches="tight")

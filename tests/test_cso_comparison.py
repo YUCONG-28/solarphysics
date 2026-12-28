@@ -152,3 +152,25 @@ def test_background_db_known_values_and_all_invalid():
     db, meta = normalize_spectrum_db(np.full((2, 4), np.nan))
     assert np.isnan(db).all() and meta["vmax"] == 1.0
     assert np.isinf(original[1, 3])
+
+
+@pytest.mark.parametrize("percentile, expected_background", [(0, 1.0), (50, 1.5)])
+def test_normalize_db_excludes_masks_from_background_and_display_limits(
+    percentile, expected_background
+):
+    data = np.ma.array(
+        [[1, 10000, 2], [1, 2, 3]],
+        mask=[[False, True, False], [True, True, True]],
+    )
+    original = data.copy()
+    db, meta = normalize_spectrum_db(data, percentile=percentile, upper_percentile=100)
+
+    expected = 10 * np.log10(np.array([1.0, np.nan, 2.0]) / expected_background)
+    np.testing.assert_allclose(db[0], expected, rtol=1e-14)
+    assert np.isnan(db[1]).all()
+    assert db.dtype == np.float64
+    assert meta["background_sfu"] == [expected_background, None]
+    assert meta["vmax"] == pytest.approx(expected[2])
+    assert meta["interpolated_samples"] == 0
+    np.testing.assert_array_equal(data.data, original.data)
+    np.testing.assert_array_equal(data.mask, original.mask)

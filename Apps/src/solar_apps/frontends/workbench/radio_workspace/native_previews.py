@@ -15,7 +15,7 @@ import math
 import mimetypes
 import tempfile
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -514,6 +514,72 @@ def _source_map_slot_from_candidate(
     return [str(path) for path in paths]
 
 
+def _spectrogram_preview_coverage(cache, file_metadata):
+    """Return the UTC union represented by finite selected product columns.
+
+    Declared time bins contribute their actual bounds. With centers alone,
+    keep the first-to-last-center convention within each continuous run.
+    Display cell extrapolation never makes an isolated center an exposure.
+    """
+    import matplotlib.dates as mdates
+    import numpy as np
+
+    from .figure_time import merge_coverage_segments
+
+    valid = np.isfinite(cache.data).any(axis=0)
+    if not valid.any():
+        raise ValueError("The selected spectrogram product has no finite samples")
+    declared = np.zeros_like(valid)
+    if cache.explicit_time_bounds is not None:
+        declared = np.asarray(cache.explicit_time_bounds, dtype=bool)
+    bounds = cache.time_bounds
+    intervals = []
+    if np.any(valid & declared):
+        intervals.extend(mdates.num2date(bounds[valid & declared], tz=timezone.utc))
+
+    # Never infer continuity between separate files or across an invalid
+    # column, even when a plot cell would extend into that gap.
+    centers = np.flatnonzero(valid & ~declared)
+    if centers.size:
+        # Compare in the same microsecond UTC view as Studio's interval
+        # endpoints. Native plot positions may lie a fraction of a us later.
+        times = mdates.date2num(cache.time_datetimes)[centers]
+        runs = merge_coverage_segments(
+            [
+                run
+                for item in file_metadata
+                if item["sample_bounds_seconds"] is None
+                for run in item["coverage_segments"]
+            ],
+            maximum_gap_s=0,
+        )
+        for run in runs:
+            start, end = mdates.date2num(
+                [
+                    _utc_datetime(run["start_time_iso"]),
+                    _utc_datetime(run["end_time_iso"]),
+                ]
+            )
+            indices = centers[
+                times.searchsorted(start) : times.searchsorted(end, side="right")
+            ]
+            if not indices.size:
+                continue
+            split = np.diff(indices) > 1
+            if bounds is not None:
+                # Match the grid's tolerance for rounding a shared date edge.
+                gap = bounds[indices[1:], 0] - bounds[indices[:-1], 1]
+                split |= gap > np.spacing(np.max(np.abs(bounds[indices])))
+            for part in np.split(indices, np.flatnonzero(split) + 1):
+                intervals.append(
+                    (cache.time_datetimes[part[0]], cache.time_datetimes[part[-1]])
+                )
+    basis = "sample_centers"
+    if np.any(valid & declared):
+        basis = "mixed" if centers.size else "declared_time_bins"
+    return merge_coverage_segments(intervals, maximum_gap_s=0), basis, valid
+
+
 def _build_spectrogram_coverage_preview(
     form: Mapping[str, Any], *, validate_path: PathValidator
 ) -> dict[str, Any]:
@@ -522,8 +588,8 @@ def _build_spectrogram_coverage_preview(
     The canonical radio spectrogram builder performs the FITS reads, frequency
     selection, polarization calculation, downsampling, and stitching.  This
     adapter adds only workspace path validation and a browser-safe Plotly view.
-    Files separated by more than one second are rendered as separate heatmap
-    traces, so Plotly cannot paint or interpolate across an unobserved interval.
+    Disjoint UTC intervals use separate heatmap traces. The same unbridged
+    coverage feeds the Figure Studio cursor and export preflight.
     """
 
     primary = _required_validated_path(
@@ -574,26 +640,16 @@ def _build_spectrogram_coverage_preview(
 
     # Deliberately lazy: no FITS, NumPy, Matplotlib, or Plotly dependency is
     # loaded merely by enabling or expanding the owning workspace module.
+    import matplotlib.dates as mdates
     import numpy as np
     from solar_toolkit.radio import spectrogram
+    from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
 
-    from .figure_time import merge_coverage_segments
+    from .figure_time import FIGURE_TIME_MODEL_VERSION
 
     file_metadata = [
         spectrogram._read_spectrogram_file_metadata(str(path)) for path in paths
     ]
-    coverage_segments = merge_coverage_segments(
-        [
-            {
-                "start_time_iso": _utc_iso(item["file_start"]),
-                "end_time_iso": _utc_iso(item["file_end"]),
-            }
-            for item in file_metadata
-        ],
-        maximum_gap_s=1.0,
-    )
-    x_start_iso = coverage_segments[0]["start_time_iso"]
-    x_end_iso = coverage_segments[-1]["end_time_iso"]
     cfg: dict[str, Any] = {
         "enable_spectrogram_panel": True,
         "spectrogram_file_paths": [str(path) for path in paths],
@@ -631,31 +687,87 @@ def _build_spectrogram_coverage_preview(
     if cache is None or not cache.time_datetimes:
         raise RuntimeError("No compatible spectrogram data was available for Preview")
 
-    traces: list[dict[str, Any]] = []
-    time_values = np.asarray(
-        [_utc_datetime(item).timestamp() for item in cache.time_datetimes],
-        dtype=np.float64,
+    coverage_segments, basis, valid = _spectrogram_preview_coverage(
+        cache, file_metadata
     )
+    if not coverage_segments:
+        raise ValueError("No finite product samples fall within the source coverage")
+    x_start_iso = coverage_segments[0]["start_time_iso"]
+    x_end_iso = coverage_segments[-1]["end_time_iso"]
+    traces: list[dict[str, Any]] = []
+    time_values = np.asarray(cache.time_nums)
+    coverage_times = mdates.date2num(cache.time_datetimes)
     colorscale = cmap.capitalize() if cmap != "cividis" else "Cividis"
     for segment_index, segment in enumerate(coverage_segments):
-        start_ts = _utc_datetime(segment["start_time_iso"]).timestamp()
-        end_ts = _utc_datetime(segment["end_time_iso"]).timestamp()
-        indices = np.flatnonzero((time_values >= start_ts) & (time_values <= end_ts))
+        start, end = mdates.date2num(
+            [
+                _utc_datetime(segment["start_time_iso"]),
+                _utc_datetime(segment["end_time_iso"]),
+            ]
+        )
+        indices = np.arange(
+            coverage_times.searchsorted(start),
+            coverage_times.searchsorted(end, side="right"),
+        )
+        # An invalid column inside another column's declared exposure must
+        # not replace part of the valid measurement with a blank plot cell.
+        indices = indices[valid[indices]]
         if not indices.size:
             continue
-        z_values = np.asarray(cache.data[:, indices], dtype=np.float64)
+        grid = SpectrumGrid(
+            cache.data[:, indices],
+            time_values[indices],
+            cache.freq,
+            (start, end),
+            time_bounds=(
+                cache.time_bounds[indices] if cache.time_bounds is not None else None
+            ),
+            frequency_bounds=cache.frequency_bounds,
+        )
+        # Explicit edges avoid Plotly extrapolating half a step into a gap.
+        # A clipped cell's midpoint need not be its actual measurement time.
+        edges = [
+            _utc_iso(edge)
+            for edge in mdates.num2date(np.clip(grid.x, start, end), tz=timezone.utc)
+        ]
+        # Two adjacent microsecond centers have a half-microsecond display
+        # boundary. Rounding it to a datetime can erase a whole cell. Keep
+        # this extra digit on the plot only, never on an observation time.
+        for j, (left, right) in enumerate(zip(grid.cols, grid.cols[1:]), start=1):
+            if left < 0 or right < 0:
+                continue
+            if not grid.times[left] < grid.x[j] < grid.times[right]:
+                continue
+            lo = cache.time_datetimes[indices[left]]
+            hi = cache.time_datetimes[indices[right]]
+            if hi - lo == timedelta(microseconds=1):
+                stamp = _utc_datetime(lo).isoformat(timespec="microseconds")
+                edges[j] = stamp.replace("+00:00", "5Z")
+        times = [
+            _utc_iso(cache.time_datetimes[indices[col]]) if col >= 0 else None
+            for col in grid.cols
+        ]
+        z = [
+            [value if math.isfinite(value) else None for value in row]
+            for row in grid.data.tolist()
+        ]
         traces.append(
             {
                 "type": "heatmap",
                 "name": f"Observed segment {segment_index + 1}",
-                "x": [_utc_iso(cache.time_datetimes[int(index)]) for index in indices],
-                "y": [float(value) for value in np.asarray(cache.freq).ravel()],
-                "z": [
+                "x": edges,
+                "y": grid.y.tolist(),
+                "z": z,
+                "text": [
                     [
-                        float(value) if math.isfinite(float(value)) else None
-                        for value in row
+                        (
+                            f"{time}<br>{grid.freq[row]:.3f} MHz"
+                            if value is not None
+                            else None
+                        )
+                        for time, value in zip(times, values, strict=True)
                     ]
-                    for row in z_values.tolist()
+                    for row, values in zip(grid.rows, z, strict=True)
                 ],
                 "colorscale": colorscale,
                 "zmin": _finite_float_or_none(cache.vmin),
@@ -663,9 +775,33 @@ def _build_spectrogram_coverage_preview(
                 "showscale": segment_index == 0,
                 "connectgaps": False,
                 "colorbar": {"title": cache.cbar_label},
-                "hovertemplate": "%{x|%Y-%m-%d %H:%M:%S.%L UTC}<br>%{y:.3f} MHz<extra></extra>",
+                "hoverongaps": False,
+                "hovertemplate": "%{text}<extra></extra>",
             }
         )
+        if start == end:
+            # An instantaneous observation has zero area in the heatmap.
+            # Mark finite samples in screen pixels without extending coverage
+            # or adding a nearest-point hover target in the surrounding gap.
+            finite = np.isfinite(grid.data[:, 0])
+            rows = grid.rows[finite]
+            traces.append(
+                {
+                    "type": "scatter",
+                    "mode": "markers",
+                    "x": [times[0]] * len(rows),
+                    "y": grid.freq[rows].tolist(),
+                    "marker": {
+                        "symbol": "square",
+                        "size": 4,
+                        "color": grid.data[finite, 0].tolist(),
+                        "colorscale": colorscale,
+                        "cmin": _finite_float_or_none(cache.vmin),
+                        "cmax": _finite_float_or_none(cache.vmax),
+                    },
+                    "hoverinfo": "skip",
+                }
+            )
     if not traces:
         raise RuntimeError(
             "The stitched spectrogram contains no samples in real coverage"
@@ -696,6 +832,8 @@ def _build_spectrogram_coverage_preview(
     }
     metadata = {
         "adapter": "spectrogram-coverage",
+        "figure_time_model_version": FIGURE_TIME_MODEL_VERSION,
+        "coverage_basis": basis,
         "kind": "spectrogram",
         "title": cache.title,
         "x_start_iso": x_start_iso,
@@ -713,7 +851,7 @@ def _build_spectrogram_coverage_preview(
             "end_time_iso": x_end_iso,
         },
         "interpolation": "none",
-        "maximum_merged_gap_s": 1.0,
+        "maximum_merged_gap_s": 0.0,
     }
     return {
         "adapter": "spectrogram-coverage",
@@ -727,7 +865,7 @@ def _build_spectrogram_coverage_preview(
         "coverage_segments": coverage_segments,
         "message": (
             "The explicit CSO Preview was rebuilt from validated inputs. "
-            "Observed gaps longer than one second remain empty."
+            "Gaps in observed coverage remain empty."
         ),
     }
 

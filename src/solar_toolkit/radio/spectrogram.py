@@ -19,8 +19,16 @@ import matplotlib.dates as mdates
 import numpy as np
 from astropy.io import fits
 
-from solar_toolkit.time import elapsed_seconds
+from solar_toolkit.time import elapsed_seconds, normalize_time
 
+from ._cso_spectrogram import polarization_order, read_cso_axes
+from ._spectrogram_grid import (
+    SpectrumGrid,
+    exposure_bounds,
+    plot_time_axis,
+    sample_breaks,
+    selected_bounds,
+)
 from ._time import shift_datetime
 from .cso import cso_base_datetime
 from .io import (
@@ -65,6 +73,9 @@ class SpectrogramCache:
     cbar_label: str
     source_file: str
     source_files: list[str] | None = None
+    time_bounds: np.ndarray | None = None
+    frequency_bounds: np.ndarray | None = None
+    explicit_time_bounds: np.ndarray | None = None
 
 
 def _spectrogram_panel_enabled(cfg: dict) -> bool:
@@ -110,25 +121,34 @@ def _read_spectrogram_file_metadata(path: str) -> dict:
     """
     with fits.open(path, memmap=True) as hdul:
         header = hdul[0].header
-        time_arr = np.ravel(hdul[1].data["time"]).astype(np.float64)
-        freq_arr = np.ravel(hdul[1].data["frequency"]).astype(np.float32)
+        time_arr, freq_arr = read_cso_axes(hdul[1], hdul[0].shape)
         dateobs = header.get("DATE-OBS") or header.get("DATE_OBS")
         if not dateobs:
             raise ValueError(f"Spectrogram FITS header lacks DATE-OBS/DATE_OBS: {path}")
         dt_base = cso_base_datetime(dateobs, time_arr)
+        bounds = exposure_bounds(time_arr, hdul[1].header, header)
 
     finite_time = time_arr[np.isfinite(time_arr)]
     if finite_time.size == 0:
         raise ValueError(f"Spectrogram FITS time axis has no finite values: {path}")
-    file_start = shift_datetime(dt_base, float(np.nanmin(finite_time)))
-    file_end = shift_datetime(dt_base, float(np.nanmax(finite_time)))
+    centers = np.unique(finite_time)
+    coverage = [
+        (
+            shift_datetime(dt_base, float(run[0])),
+            shift_datetime(dt_base, float(run[-1])),
+        )
+        for run in np.split(centers, sample_breaks(centers))
+    ]
+    file_start, file_end = coverage[0][0], coverage[-1][1]
     print(f"  - {path}")
     print(f"    file_start / file_end: {file_start} / {file_end}")
     return {
         "path": path,
         "dt_base": dt_base,
         "time_arr": time_arr,
+        "sample_bounds_seconds": bounds,
         "freq_arr": freq_arr,
+        "coverage_segments": coverage,
         "file_start": file_start,
         "file_end": file_end,
     }
@@ -168,15 +188,20 @@ def resolve_spectrogram_time_window_multi(cfg, radio_time_range, file_metas):
     return t_start, t_end, mode
 
 
-def _spectrogram_overlap_segments(cfg, t_start, t_end, metas):
+def _spectrogram_overlap_segments(cfg, t_start, t_end, metas, *, native_end=False):
     segments = []
     for meta in metas:
         overlap_start = max(t_start, meta["file_start"])
         overlap_end = min(t_end, meta["file_end"])
         if overlap_start <= overlap_end:
             t1s = elapsed_seconds(meta["dt_base"], overlap_start)
-            t2s = elapsed_seconds(meta["dt_base"], overlap_end)
-            time_range = _index_range_from_time_values(meta["time_arr"], t1s, t2s)
+            # The file's datetime view truncates fractional microseconds.
+            # Slice by the requested end, or keep every finite native sample
+            # when the request extends through the end of the file.
+            t2s = np.inf if native_end else elapsed_seconds(meta["dt_base"], t_end)
+            time_range = _index_range_from_time_values(
+                meta["time_arr"], np.nextafter(t1s, -np.inf), np.nextafter(t2s, np.inf)
+            )
             if time_range is None:
                 continue
             ti0, ti1 = time_range
@@ -186,9 +211,7 @@ def _spectrogram_overlap_segments(cfg, t_start, t_end, metas):
             print(f"    path: {meta['path']}")
             print(f"    overlap_start / overlap_end: {overlap_start} / {overlap_end}")
             print(f"    ti0 / ti1: {ti0} / {ti1}")
-            print(
-                "    actual selected datetime range: " f"{actual_start} / {actual_end}"
-            )
+            print(f"    actual selected datetime range: {actual_start} / {actual_end}")
             segments.append(
                 {
                     "meta": meta,
@@ -284,10 +307,29 @@ def _read_rebinned_plane(
     return out
 
 
+def _polarization_planes(raw, label, path):
+    """Match FITS planes to explicitly identified circular polarizations."""
+    if raw.ndim not in (2, 3):
+        raise ValueError(f"Unsupported spectrogram raw ndim={raw.ndim}: {path}")
+    planes = raw[None, ...] if raw.ndim == 2 else raw
+    order = polarization_order(label, len(planes), path, circular_only=True)
+    return dict(zip(order, planes, strict=True))
+
+
 def build_spectrogram_cache(
     cfg: dict, radio_time_range=None
 ) -> SpectrogramCache | None:
-    """Load and downsample the large CSO dynamic spectrum once per script run."""
+    """Load and rebin CSO data on the requested UTC and MHz intervals.
+
+    Return a frequency-by-time cache, warning and returning None if the
+    first overlapping file has no samples in the requested band. Subsequent
+    files must cover the same grid. Each FITS POLARIZA must identify the
+    requested channel (LL or RR), or both channels for sum and dimensionless
+    ratio. Missing or ambiguous channels, unsupported products and incompatible
+    grids raise ValueError. A zero ratio denominator yields NaN. Axes with
+    internal gaps retain their native samples, so the display may exceed
+    the requested rebin target. Input files and configuration are unchanged.
+    """
     paths = _normalize_spectrogram_paths(cfg)
     if not paths:
         warnings.warn(
@@ -301,19 +343,23 @@ def build_spectrogram_cache(
     print("Spectrogram files:")
     metas = [_read_spectrogram_file_metadata(path) for path in paths]
     metas.sort(key=lambda item: item["file_start"])
-    paths = [meta["path"] for meta in metas]
 
     t_start, t_end, mode_used = resolve_spectrogram_time_window_multi(
         cfg, radio_time_range, metas
     )
     if t_start is None or t_end is None:
         return None
-    if t_start >= t_end:
-        raise ValueError(f"Invalid spectrogram time range: {t_start} >= {t_end}")
     print(f"  radio_time_range: {radio_time_range}")
     print(f"  requested t_start / t_end: {t_start} / {t_end}")
 
-    segments = _spectrogram_overlap_segments(cfg, t_start, t_end, metas)
+    native_end = (
+        mode_used == "full"
+        or (mode_used == "auto_radio" and radio_time_range is None)
+        or (mode_used == "user" and not cfg.get("spectrogram_time_end"))
+    )
+    segments = _spectrogram_overlap_segments(
+        cfg, t_start, t_end, metas, native_end=native_end
+    )
     if not segments:
         warnings.warn(
             "No spectrogram FITS file overlaps the requested time window; "
@@ -322,14 +368,18 @@ def build_spectrogram_cache(
         )
         return None
 
+    paths = [segment["meta"]["path"] for segment in segments]
     f_lo = float(cfg.get("spectrogram_f_start", 80.0))
     f_hi = float(cfg.get("spectrogram_f_end", 340.0))
+    if not np.isfinite([f_lo, f_hi]).all():
+        raise ValueError("Spectrogram frequency limits must be finite")
     first_freq_range = _index_range_from_values(
         segments[0]["meta"]["freq_arr"], f_lo, f_hi
     )
     if first_freq_range is None:
         warnings.warn(
-            f"No spectrogram frequency data in requested range {f_lo} -- {f_hi} MHz.",
+            f"No spectrogram frequency data in requested range {f_lo} -- {f_hi} MHz: "
+            f"{segments[0]['meta']['path']}",
             stacklevel=2,
         )
         return None
@@ -340,8 +390,29 @@ def build_spectrogram_cache(
     f_target = int(cfg.get("spectrogram_rebin_f_target", 700) or n_f)
     t_bin = max(1, n_t_total // max(t_target, 1))
     f_bin = max(1, n_f // max(f_target, 1))
+    # Fixed-size block means cannot describe discontinuous bins. Keep the
+    # native axis only where a block would hide a gap. The orthogonal axis
+    # and contiguous files retain the configured chunked reduction.
+    selected_freq = segments[0]["meta"]["freq_arr"][fi0_ref : fi1_ref + 1]
+    f_bin, frequency_bounds = selected_bounds(
+        segments[0]["meta"]["freq_arr"], fi0_ref, fi1_ref, f_bin
+    )
     chunk_mem_mb = int(cfg.get("spectrogram_chunk_mem_mb", 64))
-    requested_pol = str(cfg.get("spectrogram_polarization", "LL")).lower()
+    requested_pol = str(cfg.get("spectrogram_polarization", "LL")).strip().lower()
+    plot_kind = {
+        "ll": "LL",
+        "lcp": "LL",
+        "rr": "RR",
+        "rcp": "RR",
+        "sum": "RR+LL",
+        "rr+ll": "RR+LL",
+        "ll+rr": "RR+LL",
+        "ratio": "(RR-LL)/(RR+LL)",
+        "polarization_ratio": "(RR-LL)/(RR+LL)",
+    }.get(requested_pol)
+    if plot_kind is None:
+        raise ValueError(f"Unsupported spectrogram polarization: {requested_pol!r}")
+    required = (plot_kind,) if plot_kind in {"RR", "LL"} else ("RR", "LL")
 
     print(f"  Frequency request: {f_lo:.1f} -- {f_hi:.1f} MHz")
     print(f"  Estimated raw slice: {n_f} x {n_t_total}; rebin f={f_bin}, t={t_bin}")
@@ -349,8 +420,9 @@ def build_spectrogram_cache(
     data_parts = []
     time_num_parts = []
     time_datetime_parts = []
+    support_parts = []
+    explicit_parts = []
     freq_ref = None
-    plot_kind = None
 
     for segment in segments:
         meta = segment["meta"]
@@ -360,87 +432,60 @@ def build_spectrogram_cache(
         fi_range = _index_range_from_values(freq_arr, f_lo, f_hi)
         if fi_range is None:
             raise ValueError(
-                f"Spectrogram file has no frequency data in requested range: {path}"
+                f"Spectrogram file has no frequency data in requested range "
+                f"{f_lo} -- {f_hi} MHz: {path}"
             )
         fi0, fi1 = fi_range
         ti0, ti1 = segment["ti0"], segment["ti1"]
+        native_freq = freq_arr[fi0 : fi1 + 1]
+        if native_freq.shape != selected_freq.shape or not np.allclose(
+            native_freq, selected_freq, rtol=0, atol=1e-3
+        ):
+            raise ValueError(
+                f"Spectrogram frequency axes mismatch between files {paths[0]} and {path}"
+            )
+        exposure = meta["sample_bounds_seconds"]
+        time_bin, support = selected_bounds(time_arr, ti0, ti1, t_bin, exposure)
 
         with fits.open(path, memmap=True) as hdul:
-            header = hdul[0].header
-            raw = hdul[0].data
-            if raw.ndim == 2:
-                planes = {"single": raw}
-            elif raw.ndim == 3:
-                polars = str(header.get("POLARIZA", "RL"))
-                if polars == "RCP and LCP":
-                    polars = "RL"
-                planes = {}
-                for i in range(raw.shape[0]):
-                    key = polars[i].upper() * 2 if i < len(polars) else f"P{i}"
-                    planes[key] = raw[i]
+            planes = _polarization_planes(
+                hdul[0].data, hdul[0].header.get("POLARIZA"), path
+            )
+            missing = [name for name in required if name not in planes]
+            if missing:
+                raise ValueError(
+                    f"Spectrogram {plot_kind} requires missing channel "
+                    f"{', '.join(missing)} in {path} (available: {', '.join(planes)})"
+                )
+            channels = {
+                name: _read_rebinned_plane(
+                    planes[name], fi0, fi1, ti0, ti1, f_bin, time_bin, chunk_mem_mb
+                )
+                for name in required
+            }
+            if plot_kind in channels:
+                data_i = channels[plot_kind]
+            elif plot_kind == "RR+LL":
+                data_i = channels["RR"] + channels["LL"]
             else:
-                raise ValueError(f"Unsupported spectrogram raw ndim={raw.ndim}")
-
-            if requested_pol in {"ll", "lcp"}:
-                plane = planes["LL"] if "LL" in planes else next(iter(planes.values()))
-                data_i = _read_rebinned_plane(
-                    plane, fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                plot_kind = "LL"
-            elif requested_pol in {"rr", "rcp"}:
-                plane = planes["RR"] if "RR" in planes else next(iter(planes.values()))
-                data_i = _read_rebinned_plane(
-                    plane, fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                plot_kind = "RR"
-            elif (
-                requested_pol in {"sum", "rr+ll", "ll+rr"}
-                and "RR" in planes
-                and "LL" in planes
-            ):
-                rr = _read_rebinned_plane(
-                    planes["RR"], fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                ll = _read_rebinned_plane(
-                    planes["LL"], fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                data_i = rr + ll
-                plot_kind = "RR+LL"
-            elif (
-                requested_pol in {"ratio", "polarization_ratio"}
-                and "RR" in planes
-                and "LL" in planes
-            ):
-                rr = _read_rebinned_plane(
-                    planes["RR"], fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                ll = _read_rebinned_plane(
-                    planes["LL"], fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
+                rr, ll = channels["RR"], channels["LL"]
                 denom = np.where(rr + ll == 0, np.nan, rr + ll)
                 data_i = np.clip((rr - ll) / denom, -1.0, 1.0).astype(np.float32)
-                plot_kind = "(RR-LL)/(RR+LL)"
-            else:
-                plane = next(iter(planes.values()))
-                data_i = _read_rebinned_plane(
-                    plane, fi0, fi1, ti0, ti1, f_bin, t_bin, chunk_mem_mb
-                )
-                plot_kind = next(iter(planes.keys()))
 
-        freq_out_i = _rebinned_axis_values(freq_arr, fi0, fi1, f_bin).astype(np.float32)
-        time_out_i = _rebinned_axis_values(time_arr, ti0, ti1, t_bin)
-        time_datetimes_i = [
-            shift_datetime(meta["dt_base"], float(sec)) for sec in time_out_i
-        ]
-        time_nums_i = mdates.date2num(time_datetimes_i)
+        freq_out_i = _rebinned_axis_values(freq_arr, fi0, fi1, f_bin)
+        time_out_i = _rebinned_axis_values(time_arr, ti0, ti1, time_bin)
+        origin = normalize_time(meta["dt_base"])
+        stamps = [origin.shift(float(sec)) for sec in time_out_i]
+        time_datetimes_i = [stamp.to_datetime() for stamp in stamps]
+        time_nums_i, plot_bounds = plot_time_axis(
+            stamps, time_out_i, support, dates=time_datetimes_i
+        )
 
-        if freq_ref is None:
-            freq_ref = freq_out_i
-        elif not np.allclose(freq_out_i, freq_ref, rtol=0, atol=1e-3):
-            raise ValueError(
-                "Spectrogram frequency axes mismatch between files "
-                f"{segments[0]['meta']['path']} and {path}"
-            )
+        freq_ref = freq_out_i
+        support_parts.append(
+            np.full((1, 2), np.nan) if plot_bounds is None else plot_bounds
+        )
+        explicit_parts.append(np.full(len(time_nums_i), exposure is not None))
 
         data_parts.append(data_i)
         time_num_parts.append(np.asarray(time_nums_i, dtype=np.float64))
@@ -448,33 +493,52 @@ def build_spectrogram_cache(
 
     data = np.concatenate(data_parts, axis=1)
     time_nums = np.concatenate(time_num_parts)
-    order = np.argsort(time_nums)
+    order = np.argsort(time_nums, kind="stable")
+    time_bounds = np.concatenate(support_parts)[order]
+    explicit = np.concatenate(explicit_parts)[order]
     data = data[:, order]
     time_nums = time_nums[order]
     time_datetimes = [time_datetime_parts[int(idx)] for idx in order]
 
-    keep = np.concatenate([[True], np.diff(time_nums) > 1e-10])
+    keep = np.concatenate([[True], np.diff(time_nums) > 0])
+    for i in np.flatnonzero(~keep):
+        if not (
+            np.array_equal(data[:, i], data[:, i - 1], equal_nan=True)
+            and np.array_equal(time_bounds[i], time_bounds[i - 1], equal_nan=True)
+            and explicit[i] == explicit[i - 1]
+        ):
+            raise ValueError(
+                f"Conflicting spectrogram samples at {time_datetimes[i]} in {paths}"
+            )
     keep_idx = np.flatnonzero(keep)
     data = data[:, keep]
     time_nums = time_nums[keep]
     time_datetimes = [time_datetimes[int(idx)] for idx in keep_idx]
-    freq_out = np.asarray(freq_ref, dtype=np.float32)
+    time_bounds = time_bounds[keep]
+    explicit = explicit[keep]
+    unknown = ~np.isfinite(time_bounds[:, 0])
+    if unknown.all() and len(time_bounds) == 1:
+        time_bounds = None
+    elif unknown.any():
+        # A single isolated frame has no known integration width.
+        time_bounds[unknown] = (
+            time_nums[unknown, None] + np.array([-0.5, 0.5]) / 86400e6
+        )
+    freq_out = np.asarray(freq_ref, dtype=float)
 
     if freq_out[0] > freq_out[-1]:
         freq_out = freq_out[::-1]
+        frequency_bounds = frequency_bounds[::-1]
         data = data[::-1, :]
 
     print(f"  final concatenated shape: {data.shape}")
     print(
-        "  final concatenated time range: "
-        f"{time_datetimes[0]} / {time_datetimes[-1]}"
+        f"  final concatenated time range: {time_datetimes[0]} / {time_datetimes[-1]}"
     )
     print(f"  final frequency range: {freq_out[0]:.3f} / {freq_out[-1]:.3f} MHz")
 
-    use_log = bool(cfg.get("spectrogram_use_log10", True)) and requested_pol not in {
-        "ratio",
-        "polarization_ratio",
-    }
+    is_ratio = requested_pol in {"ratio", "polarization_ratio"}
+    use_log = bool(cfg.get("spectrogram_use_log10", True)) and not is_ratio
     if use_log:
         with np.errstate(divide="ignore", invalid="ignore"):
             data = np.log10(np.where(data > 0, data, np.nan))
@@ -488,17 +552,26 @@ def build_spectrogram_cache(
         if vmax is None:
             vmax = float(np.nanpercentile(finite, 99.5))
     title = cfg.get("spectrogram_title") or f"CSO dynamic spectrum {plot_kind}"
+    default_label = "log10 intensity" if use_log else "intensity"
     cbar_label = cfg.get("spectrogram_colorbar_label") or (
-        "log10 intensity" if use_log else "intensity"
+        "polarization ratio" if is_ratio else default_label
     )
     print("  Spectrogram cache ready; subsequent frames reuse this cached array.")
     print("=" * 60)
+    display_start, display_end = mdates.date2num([t_start, t_end])
+    if native_end:
+        display_end = max(display_end, time_nums[-1])
+        if t_start == t_end and time_nums.size == 1:
+            display_start = display_end
     return SpectrogramCache(
         data=np.asarray(data, dtype=np.float32),
         time_nums=np.asarray(time_nums, dtype=np.float64),
-        display_time_nums=(mdates.date2num(t_start), mdates.date2num(t_end)),
+        display_time_nums=(display_start, display_end),
         time_datetimes=time_datetimes,
-        freq=np.asarray(freq_out, dtype=np.float32),
+        freq=freq_out,
+        time_bounds=time_bounds,
+        explicit_time_bounds=explicit,
+        frequency_bounds=frequency_bounds,
         title=f"{title} | {plot_kind}",
         cmap=cfg.get("spectrogram_cmap", "jet"),
         vmin=vmin,
@@ -510,20 +583,51 @@ def build_spectrogram_cache(
 
 
 def _spectrogram_cache_key(cfg: dict, radio_time_range=None) -> tuple | None:
-    """Return a stable cache key for one spectrogram configuration window."""
+    """Key all choices that determine the cached samples, window and labels."""
     if not _spectrogram_panel_enabled(cfg):
         return None
     paths = _normalize_spectrogram_paths(cfg)
     if not paths:
         return None
+    # Preserve the distinction between absent settings and explicit values
+    # such as a zero rebin target, which requests the full native resolution.
+    fields = (
+        "spectrogram_f_start",
+        "spectrogram_f_end",
+        "spectrogram_rebin_t_target",
+        "spectrogram_rebin_f_target",
+        "spectrogram_polarization",
+        "spectrogram_time_start",
+        "spectrogram_time_end",
+        "spectrogram_time_display_mode",
+        "spectrogram_time_margin_seconds",
+        "spectrogram_disable_on_time_mismatch",
+        "spectrogram_use_log10",
+        "spectrogram_vmin",
+        "spectrogram_vmax",
+        "spectrogram_title",
+        "spectrogram_colorbar_label",
+        "spectrogram_cmap",
+    )
+    options = tuple((name, repr(cfg[name])) for name in fields if name in cfg)
     return (
-        tuple(str(path) for path in paths),
-        float(cfg.get("spectrogram_f_start", 80.0)),
-        float(cfg.get("spectrogram_f_end", 340.0)),
-        int(cfg.get("spectrogram_rebin_t_target", 1000) or 1000),
-        int(cfg.get("spectrogram_rebin_f_target", 700) or 700),
-        str(cfg.get("spectrogram_polarization", "LL")).lower(),
-        None if radio_time_range is None else repr(radio_time_range),
+        tuple(_source_identity(path) for path in paths),
+        options,
+        repr(radio_time_range),
+    )
+
+
+def _source_identity(path):
+    """Invalidate process-local caches when a source changes in place."""
+    resolved = os.path.realpath(path)
+    stat = os.stat(resolved)
+    return (
+        resolved,
+        stat.st_dev,
+        stat.st_ino,
+        stat.st_size,
+        stat.st_mtime_ns,
+        stat.st_ctime_ns,
     )
 
 
@@ -589,24 +693,21 @@ def overlay_spectrogram_panel(
     current_time: datetime.datetime | None,
     cache: SpectrogramCache | None = None,
 ):
-    """Draw cached dynamic spectrum and the current-time vertical dashed line."""
+    """Draw UTC versus MHz on the measured grid and return the color mesh.
+
+    Missing cells and inferred gaps are transparent. A UTC time cursor needs
+    at least one valid channel in its column. The input cache is not modified.
+    Return None for unavailable data. Invalid axes raise ValueError.
+    """
     if cache is None:
         cache = get_spectrogram_cache(cfg)
     if cache is None:
         ax.axis("off")
         ax.text(0.5, 0.5, "Spectrogram unavailable", ha="center", va="center")
         return None
-    x_start, x_end = cache.display_time_nums
-    display_data, extent, f_min, f_max = _spectrogram_display_data_extent(cache)
-    im = ax.imshow(
-        display_data,
-        extent=extent,
-        origin="lower",
-        aspect="auto",
-        cmap=cache.cmap,
-        vmin=cache.vmin,
-        vmax=cache.vmax,
-    )
+    grid = SpectrumGrid.from_cache(cache)
+    x_start, x_end, f_min, f_max = grid.extent
+    im = grid.draw(ax, cmap=cache.cmap, vmin=cache.vmin, vmax=cache.vmax)
     if cfg.get("enable_drift_rate_overlay", False):
         from .drift_rate import (
             get_or_load_drift_rate_results,
@@ -621,7 +722,9 @@ def overlay_spectrogram_panel(
     if current_time is not None:
         current_num = mdates.date2num(current_time)
         in_range = x_start <= current_num <= x_end
-        if in_range or not cfg.get("spectrogram_clip_current_time_line", True):
+        if grid.covers(current_num) and (
+            in_range or not cfg.get("spectrogram_clip_current_time_line", True)
+        ):
             ax.axvline(
                 current_num,
                 color=cfg.get("spectrogram_line_color", "white"),
@@ -634,7 +737,11 @@ def overlay_spectrogram_panel(
             ax.text(
                 0.02,
                 0.94,
-                "Current frame time outside displayed spectrum range",
+                (
+                    "No observed spectrum at current frame time"
+                    if in_range
+                    else "Current frame time outside displayed spectrum range"
+                ),
                 transform=ax.transAxes,
                 fontsize=max(cfg.get("annotation_fontsize", 20) - 10, 8),
                 color=cfg.get("tick_color", "black"),

@@ -23,12 +23,31 @@
     // timezone and silently shift the scientific timeline.
     const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw}Z`;
     const date = new Date(normalized);
-    return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+    if (!Number.isFinite(date.getTime())) return "";
+    // Preserve UTC precision when normalizing offset-bearing artifacts and
+    // serializing source frames. Date alone drops all sub-millisecond digits.
+    const tail = (raw.match(/\.(\d+)/)?.[1] || "").slice(3).replace(/0+$/, "");
+    return tail ? date.toISOString().replace(/Z$/, tail.padEnd(3, "0") + "Z") : date.toISOString();
   }
 
   function localDateTimeValue(value) {
     const iso = isoValue(value);
     return iso ? iso.replace(/Z$/, "").slice(0, 23) : "";
+  }
+
+  function coverageMicroseconds(value) {
+    // JS Date retains milliseconds only. Keep the remaining digits of the
+    // server's UTC timestamp when deciding which side of a boundary to draw.
+    const fraction = String(value).match(/\.(\d+)/)?.[1] || "";
+    const subMillisecond = Number(fraction.padEnd(6, "0").slice(3, 6));
+    return Date.parse(isoValue(value)) * 1000 + subMillisecond;
+  }
+
+  function timelineInput(id, previous) {
+    // An unchanged datetime-local control must not round a recommended time
+    // back into the gap on the next preflight.
+    const entered = isoValue(byId(id).value);
+    return entered && entered === isoValue(localDateTimeValue(previous)) ? previous : entered;
   }
 
   function sourceKey(source) {
@@ -289,9 +308,9 @@
       state.draft.mode = byId("figureMode").value === "single" ? "single" : "mosaic";
       const timeline = state.draft.timeline;
       timeline.mode = byId("figureTimelineMode").value === "sequence" ? "sequence" : "still";
-      timeline.selected_time_iso = isoValue(byId("figureSelectedTime").value);
-      timeline.start_time_iso = isoValue(byId("figureStartTime").value);
-      timeline.end_time_iso = isoValue(byId("figureEndTime").value);
+      timeline.selected_time_iso = timelineInput("figureSelectedTime", timeline.selected_time_iso);
+      timeline.start_time_iso = timelineInput("figureStartTime", timeline.start_time_iso);
+      timeline.end_time_iso = timelineInput("figureEndTime", timeline.end_time_iso);
       timeline.sample_interval_s = Math.max(0.001, Number(byId("figureSampleInterval").value) || 1);
       timeline.playback_fps = clamp(Number(byId("figurePlaybackFps").value) || 10, 0.2, 60);
       timeline.format = byId("figureAnimationFormat").value === "webm" ? "webm" : "mp4";
@@ -344,7 +363,7 @@
         else if (nextKind === "spectrogram") layer.temporal_binding = {...layer.temporal_binding, kind: "spectrogram", coverage_segments: layer.temporal_binding?.coverage_segments || []};
         else layer.temporal_binding = {kind: "unknown"};
       }
-      if (["unknown", "fixed"].includes(nextKind)) layer.temporal_binding.time_iso = isoValue(byId("figureLayerTime").value);
+      if (["unknown", "fixed"].includes(nextKind)) layer.temporal_binding.time_iso = timelineInput("figureLayerTime", layer.temporal_binding.time_iso);
       const toleranceText = byId("figureLayerTolerance").value.trim();
       const tolerance = Number(toleranceText);
       if (toleranceText && Number.isFinite(tolerance) && tolerance >= 0) layer.temporal_binding.tolerance_s = tolerance;
@@ -428,12 +447,12 @@
     function nearestSeriesSource(layer, timeIso) {
       const frames = layer.source?.frames || [];
       if (!frames.length) return null;
-      const target = new Date(timeIso || frames[0].time_iso).getTime();
-      const sorted = [...frames].sort((a, b) => new Date(a.time_iso) - new Date(b.time_iso));
+      const target = coverageMicroseconds(timeIso || frames[0].time_iso);
+      const sorted = [...frames].sort((a, b) => coverageMicroseconds(a.time_iso) - coverageMicroseconds(b.time_iso));
       let best = sorted[0];
-      let distance = Math.abs(new Date(best.time_iso).getTime() - target);
+      let distance = Math.abs(coverageMicroseconds(best.time_iso) - target);
       for (const frame of sorted.slice(1)) {
-        const next = Math.abs(new Date(frame.time_iso).getTime() - target);
+        const next = Math.abs(coverageMicroseconds(frame.time_iso) - target);
         if (next < distance) { best = frame; distance = next; }
       }
       return controlledSource(best);
@@ -504,10 +523,10 @@
     function drawSpectrogramCursor(context, layer, geometry, timeIso) {
       if (temporalKind(layer.temporal_binding) !== "spectrogram" || !timeIso) return;
       const segments = layer.temporal_binding.coverage_segments || [];
-      const current = new Date(timeIso).getTime();
+      const current = coverageMicroseconds(timeIso);
       const segment = segments.find((item) => {
-        const start = new Date(item.start_time_iso).getTime();
-        const end = new Date(item.end_time_iso).getTime();
+        const start = coverageMicroseconds(item.start_time_iso);
+        const end = coverageMicroseconds(item.end_time_iso);
         return current >= start && current <= end;
       });
       if (!segment) {
@@ -518,7 +537,7 @@
           context.fillRect(layer.frame.x + 8, layer.frame.y + layer.frame.height - 34, Math.max(0, layer.frame.width - 16), 26);
           context.fillStyle = "#ffcf78";
           context.font = "14px sans-serif";
-          context.fillText("Current time outside displayed spectrum range", layer.frame.x + 14, layer.frame.y + layer.frame.height - 16);
+          context.fillText("No valid spectrum at requested UTC", layer.frame.x + 14, layer.frame.y + layer.frame.height - 16);
           context.restore();
         }
         return;
@@ -526,9 +545,9 @@
       const mapping = layer.metadata?.axis_mapping || {};
       const fullStart = mapping.start_time_iso || layer.metadata?.x_start_iso || segments[0]?.start_time_iso;
       const fullEnd = mapping.end_time_iso || layer.metadata?.x_end_iso || segments.at(-1)?.end_time_iso;
-      const start = new Date(fullStart).getTime();
-      const end = new Date(fullEnd).getTime();
-      const ratio = end > start ? (current - start) / (end - start) : 0;
+      const start = coverageMicroseconds(fullStart);
+      const end = coverageMicroseconds(fullEnd);
+      const ratio = end > start ? (current - start) / (end - start) : 0.5;
       const plotX = Number(mapping.x ?? mapping.left ?? 0);
       const plotWidth = Number(mapping.width ?? ((mapping.x1 ?? 1) - plotX));
       const sourceNormalizedX = plotX + plotWidth * clamp(ratio, 0, 1);
@@ -725,14 +744,14 @@
       let end = "";
       if (binding?.kind === "fixed") start = end = isoValue(binding.time_iso);
       if (binding?.kind === "series") {
-        const times = (binding.samples || []).map((item) => isoValue(item.time_iso)).filter(Boolean).sort();
+        const times = (binding.samples || []).map((item) => isoValue(item.time_iso)).filter(Boolean).sort((a, b) => coverageMicroseconds(a) - coverageMicroseconds(b));
         start = times[0] || "";
         end = times.at(-1) || "";
       }
       if (binding?.kind === "spectrogram") {
         const segments = binding.coverage_segments || [];
-        start = isoValue(segments[0]?.start_time_iso);
-        end = isoValue(segments.at(-1)?.end_time_iso);
+        start = segments[0]?.start_time_iso;
+        end = segments.at(-1)?.end_time_iso;
       }
       if (!start) return;
       state.draft.timeline.selected_time_iso = start;
@@ -799,7 +818,7 @@
 
     async function addArtifactSeries({title, frames, metadata = {}}) {
       await ensureWorkspaceDraftLoaded();
-      const sorted = (frames || []).filter((frame) => isoValue(frame.time_iso)).sort((a, b) => new Date(a.time_iso) - new Date(b.time_iso));
+      const sorted = (frames || []).filter((frame) => isoValue(frame.time_iso)).sort((a, b) => coverageMicroseconds(a.time_iso) - coverageMicroseconds(b.time_iso));
       if (sorted.length < 2) throw new Error("A figure series requires at least two time-stamped image artifacts.");
       const sourceFrames = sorted.map((frame) => ({time_iso: isoValue(frame.time_iso), ...controlledSource({type: "artifact", run_id: frame.run_id, artifact_id: frame.artifact_id})}));
       const samples = sourceFrames.map((frame, frameIndex) => ({time_iso: frame.time_iso, frame_index: frameIndex, artifact_id: frame.artifact_id}));
@@ -990,7 +1009,8 @@
       const result = byId("figurePreflightResult");
       result.replaceChildren();
       const issues = preflightIssues(preflight);
-      if (!issues.length) result.textContent = ready ? "All visible layers cover the requested unified time." : (preflight.message || "Resolve the reported time coverage before export.");
+      if (ready && preflight.global_strict_missing_count) result.textContent = "Ready with explicit fallback. Review missing coverage and source offsets below.";
+      else if (!issues.length) result.textContent = ready ? "All visible layers cover the requested unified time." : (preflight.message || "Resolve the reported time coverage before export.");
       else {
         const list = document.createElement("ul");
         list.className = "figure-preflight-issues";
@@ -1016,7 +1036,7 @@
         const coverage = (report.coverage_segments || []).map((item) => `${item.start_time_iso} – ${item.end_time_iso}`).join("; ");
         facts.textContent = coverage
           ? `Coverage: ${coverage}`
-          : firstMatch ? `Matched source: ${firstMatch.source_time_iso || "timeless"}; delta: ${Number(firstMatch.delta_s || 0).toFixed(3)} s` : "No source-time match is available.";
+          : firstMatch ? `Matched source: ${firstMatch.source_time_iso || "timeless"}; delta: ${Number(firstMatch.delta_s || 0).toFixed(6)} s` : "No source-time match is available.";
         details.append(facts);
         const allMatches = report.matches || [];
         const representative = allMatches.length <= 20
@@ -1029,9 +1049,10 @@
           const body = document.createElement("tbody");
           for (const match of representative) {
             const row = document.createElement("tr");
-            const sourceTime = match.source_time_iso || (match.coverage_segment ? `${match.coverage_segment.start_time_iso} – ${match.coverage_segment.end_time_iso}` : "—");
+            const boundary = match.nearest_coverage_time_iso ? `Nearest boundary: ${match.nearest_coverage_time_iso}` : "";
+            const sourceTime = match.source_time_iso || boundary || (match.coverage_segment ? `${match.coverage_segment.start_time_iso} – ${match.coverage_segment.end_time_iso}` : "—");
             const decision = match.fallback_applied ? `fallback: ${match.fallback_applied}` : match.strict_match ? "strict" : match.resolved ? "resolved" : `missing: ${match.reason || "no coverage"}`;
-            for (const value of [match.requested_time_iso, sourceTime, match.delta_s === undefined ? "—" : Number(match.delta_s).toFixed(3), decision]) {
+            for (const value of [match.requested_time_iso, sourceTime, match.delta_s === undefined ? "—" : Number(match.delta_s).toFixed(6), decision]) {
               const cell = document.createElement("td");
               cell.textContent = value || "—";
               row.append(cell);
@@ -1465,5 +1486,5 @@
     return String(value ?? "").replace(/[&<>'"]/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;"}[char]));
   }
 
-  window.RadioFigureComposer = {create, FIGURE_SCHEMA_VERSION};
+  window.RadioFigureComposer = {create, FIGURE_SCHEMA_VERSION, isoValue};
 })();

@@ -28,6 +28,33 @@ Miniforge environment before installing this checkout. Apps continue to use
 Python 3.14. The minimum-dependency CI job verifies direct runtime floors
 separately from the current-dependency matrix.
 
+### Observation clocks and radio sampling
+
+Update the library and Apps together. Reopen existing previews and rerun
+Figure Studio preflight before exporting a saved selection.
+
+- AIA/HMI overlays match the nearest image `T_OBS` within the inclusive SI
+  tolerance. If absent, the workflow uses the recorded `DATE-OBS` or
+  `DATE_OBS` without shifting the start to an assumed midpoint. It reports
+  both time sources and skips malformed clocks with a warning. Supply
+  observation metadata even if filenames carry a time. An HMI `T_REC` slot
+  can differ from the spacecraft observation time. A scale suffix such as
+  `_TAI` before a product number applies to the record label. Explicit
+  scales take precedence over `TIMESYS`, with UTC as the FITS default.
+  Pairing uses integer TAI nanoseconds. An AIA leap second cannot be
+  serialized by the legacy datetime image naming API and raises `ValueError`.
+- Spectra and drift selections use physical sample locations. Keep explicit
+  bin bounds when available. Gaps inferred from local cadence describe
+  display support only. Retaining samples around gaps can exceed a display
+  rebin target. A blank interval cannot be selected as an observation.
+- For CSO FITS, check the declared `POLARIZA` planes. Request an available
+  channel explicitly. Both RR and LL are required for their sum or ratio.
+  A disjoint MHz request no longer selects the full band.
+- Relative dB backgrounds exclude masked, nonpositive and nonfinite data.
+  Masked cells stay missing even with gap estimation enabled. An estimate
+  does not extend the observed coverage used for strict frame matching.
+  Explicit fallbacks remain identified separately in export diagnostics.
+
 ### Source layout
 
 The library project moved from `Python/` to the repository root. Change

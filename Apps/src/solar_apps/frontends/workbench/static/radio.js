@@ -679,6 +679,12 @@
         const response = await fetch(dataUrl);
         const size = plot._fullLayout?._size;
         const metadata = figurePreviewMetadata(preview);
+        // The binding carries the observed union. Avoid sending the same
+        // segments twice and duplicating their derived gaps on registration.
+        if (preview.adapter === "spectrogram-coverage") {
+          delete metadata.coverage_segments;
+          delete metadata.coverage_gaps;
+        }
         if (size) metadata.axis_mapping = {...(metadata.x_axis_mapping || {}), x: size.l / width, y: size.t / height, width: size.w / width, height: size.h / height};
         return {blob: await response.blob(), metadata};
       });
@@ -813,7 +819,7 @@
 
   function figurePreviewMetadata(preview) {
     const metadata = {};
-    const safeKeys = ["adapter", "title", "kind", "x_start_iso", "x_end_iso", "coverage_segments", "coverage_gaps", "x_axis_mapping", "observation_time", "frame_time", "frequency_mhz", "polarization"];
+    const safeKeys = ["adapter", "title", "kind", "x_start_iso", "x_end_iso", "coverage_segments", "coverage_gaps", "coverage_basis", "figure_time_model_version", "x_axis_mapping", "observation_time", "frame_time", "frequency_mhz", "polarization"];
     for (const key of safeKeys) {
       const value = preview.metadata?.[key] ?? preview[key];
       if (value !== undefined) metadata[key] = key === "coverage_segments"
@@ -826,21 +832,13 @@
     return metadata;
   }
 
-  function figureUtcIsoValue(value) {
-    if (!value) return "";
-    const raw = String(value).trim();
-    const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw) ? raw : `${raw}Z`;
-    const date = new Date(normalized);
-    return Number.isFinite(date.getTime()) ? date.toISOString() : "";
-  }
-
   function figurePreviewTemporalBinding(preview, panel) {
     const metadata = figurePreviewMetadata(preview);
     const coverage = metadata.coverage_segments || (metadata.x_start_iso && metadata.x_end_iso
       ? [{start_time_iso: metadata.x_start_iso, end_time_iso: metadata.x_end_iso}]
       : []);
-    if (coverage.length) return {kind: "spectrogram", coverage_segments: coverage, merge_gap_s: 1, fallback_policy: "none"};
-    const observed = figureUtcIsoValue(panel.dataset.figureTime || metadata.frame_time || metadata.observed_at || metadata.observation_time || preview.time_iso);
+    if (coverage.length) return {kind: "spectrogram", coverage_segments: coverage, merge_gap_s: 0, fallback_policy: "none"};
+    const observed = window.RadioFigureComposer.isoValue(panel.dataset.figureTime || metadata.frame_time || metadata.observed_at || metadata.observation_time || preview.time_iso);
     return observed
       ? {kind: "fixed", time_iso: observed, tolerance_s: 0, fallback_policy: "none"}
       : {kind: "unknown", fallback_policy: "none"};
@@ -1978,7 +1976,7 @@
       const duplicateTimes = new Set();
       const seenTimes = new Set();
       for (const item of series) {
-        const time = new Date(item.observed_at).toISOString();
+        const time = window.RadioFigureComposer.isoValue(item.observed_at);
         if (seenTimes.has(time)) duplicateTimes.add(time);
         seenTimes.add(time);
       }

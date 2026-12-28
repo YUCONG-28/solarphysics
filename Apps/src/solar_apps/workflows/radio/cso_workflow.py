@@ -53,8 +53,14 @@ from solar_toolkit.radio._lazy_spectrogram import (  # noqa: E402
     _find_range,
     read_cso_fits,
 )
+from solar_toolkit.radio._spectrogram_grid import (  # noqa: E402
+    SpectrumGrid,
+    plot_time_axis,
+    selected_bounds,
+)
 from solar_toolkit.radio._time import shift_datetime, table_timestamp  # noqa: E402
-from solar_toolkit.time import elapsed_seconds  # noqa: E402
+from solar_toolkit.radio.io import parse_timestamp_value  # noqa: E402
+from solar_toolkit.time import TimeStamp, elapsed_seconds, normalize_time  # noqa: E402
 
 __all__ = [
     "AxisConfigManager",
@@ -259,9 +265,12 @@ class DriftSpectrogramView:
     cbar_label: str
     source_file: str
     source_files: list[str] = field(default_factory=list)
+    time_values: list[TimeStamp] = field(default_factory=list)
+    time_bounds: np.ndarray | None = None
+    frequency_bounds: np.ndarray | None = None
 
 
-_DRIFT_RATE_RESULTS_CACHE: dict[tuple[str, str, str], list[DriftRateResult]] = {}
+_DRIFT_RATE_RESULTS_CACHE: dict[tuple, list[DriftRateResult]] = {}
 _DRIFT_RATE_DIAGNOSTIC_WRITTEN_KEYS: set[tuple[str, str]] = set()
 
 DRIFT_RATE_DIAGNOSTIC_FIELDS = [
@@ -382,10 +391,13 @@ def _select_overlapping_specs(
     t_end: datetime.datetime,
 ) -> list:
     """Select and time-sort LL/RR spectra that overlap the requested time range."""
+    # A single plane marked RR+LL cannot supply either constituent channel.
+    aliases = {"RR": {"R", "RR", "RCP"}, "LL": {"L", "LL", "LCP"}}[polar_key]
     specs = [
         spec
         for spec in data_list
-        if polar_key in spec.polar and _spec_overlaps_time_range(spec, t_start, t_end)
+        if str(spec.polar).strip().upper() in aliases
+        and _spec_overlaps_time_range(spec, t_start, t_end)
     ]
     return sorted(specs, key=lambda spec: _spec_time_bounds(spec)[0])
 
@@ -443,6 +455,16 @@ def _validate_contiguous_time_coverage(
     )
 
 
+def _requested_time_indices(spec, t_start, t_end):
+    # Clipping the request to a file's datetime view can truncate its last
+    # sample by a fraction of a microsecond. Select on native offsets instead.
+    return _find_range(
+        spec.time,
+        elapsed_seconds(spec.dt_base, t_start),
+        elapsed_seconds(spec.dt_base, t_end),
+    )
+
+
 def _estimate_raw_selection_mb(
     specs: list,
     cfg: PlotConfig,
@@ -452,13 +474,9 @@ def _estimate_raw_selection_mb(
     """Estimate total selected raw data size for one polarization across files."""
     total_points = 0
     for spec in specs:
-        window = _overlap_window(spec, t_start, t_end)
-        if window is None:
+        if _overlap_window(spec, t_start, t_end) is None:
             continue
-        t0, t1 = window
-        t0s = elapsed_seconds(spec.dt_base, t0)
-        t1s = elapsed_seconds(spec.dt_base, t1)
-        ti0, ti1 = _find_range(spec.time, t0s, t1s)
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         total_points += max(0, ti1 - ti0 + 1) * max(0, fi1 - fi0 + 1)
     return total_points * 4 / (1024 * 1024)
@@ -750,15 +768,16 @@ def calc_bin_sizes(spec: LazySpectrogram, cfg: PlotConfig):
     """Calculate t_bin / f_bin based on actual slice range and target point count."""
     t_start = _as_datetime(cfg.t_start, "t_start")
     t_end = _as_datetime(cfg.t_end, "t_end")
-    t1s = elapsed_seconds(spec.dt_base, t_start)
-    t2s = elapsed_seconds(spec.dt_base, t_end)
-    ti0, ti1 = _find_range(spec.time, t1s, t2s)
+    ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
     fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
     n_t = ti1 - ti0 + 1
     n_f = fi1 - fi0 + 1
     t_bin = max(1, n_t // cfg.rebin_t_target) if cfg.rebin_t_target else 1
     f_bin = max(1, n_f // cfg.rebin_f_target) if cfg.rebin_f_target else 1
-    return t_bin, f_bin
+    return (
+        selected_bounds(spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds)[0],
+        selected_bounds(spec.freq, fi0, fi1, f_bin)[0],
+    )
 
 
 def calc_bin_sizes_for_specs(
@@ -771,18 +790,16 @@ def calc_bin_sizes_for_specs(
     total_t = 0
     min_t = None
     min_f = None
+    slices = []
 
     for spec in specs:
-        window = _overlap_window(spec, t_start, t_end)
-        if window is None:
+        if _overlap_window(spec, t_start, t_end) is None:
             continue
-        t0, t1 = window
-        t0s = elapsed_seconds(spec.dt_base, t0)
-        t1s = elapsed_seconds(spec.dt_base, t1)
-        ti0, ti1 = _find_range(spec.time, t0s, t1s)
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         n_t = ti1 - ti0 + 1
         n_f = fi1 - fi0 + 1
+        slices.append((spec, ti0, ti1, fi0, fi1))
         total_t += n_t
         min_t = n_t if min_t is None else min(min_t, n_t)
         min_f = n_f if min_f is None else min(min_f, n_f)
@@ -798,6 +815,11 @@ def calc_bin_sizes_for_specs(
     # A short edge segment must not be fully trimmed away by a larger global bin.
     t_bin = min(t_bin, max(1, min_t))
     f_bin = min(f_bin, max(1, min_f))
+    for spec, ti0, ti1, fi0, fi1 in slices:
+        t_bin = selected_bounds(spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds)[
+            0
+        ]
+        f_bin = selected_bounds(spec.freq, fi0, fi1, f_bin)[0]
     return t_bin, f_bin
 
 
@@ -810,12 +832,14 @@ def _read_polarization_segments_rebinned(
     f_bin: int,
     common_base: datetime.datetime,
     polar_label: str,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Read all overlapping file segments for one polarization and concatenate in time."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """Read one polarization and its native bin bounds in seconds and MHz."""
     z_parts: list[np.ndarray] = []
     t_parts: list[np.ndarray] = []
     freq_ref: np.ndarray | None = None
-    last_time = -np.inf
+    bounds_parts = []
+    frequency_bounds = None
+    raw_freq = None
 
     for spec in specs:
         window = _overlap_window(spec, t_start, t_end)
@@ -827,8 +851,8 @@ def _read_polarization_segments_rebinned(
             f"{seg_start.isoformat()} -> {seg_end.isoformat()}"
         )
         z_seg, tt_seg, freq_seg = spec.read_slice_rebinned(
-            t1=seg_start,
-            t2=seg_end,
+            t1=t_start,
+            t2=t_end,
             f1=cfg.f_start,
             f2=cfg.f_end,
             t_bin=t_bin,
@@ -840,18 +864,20 @@ def _read_polarization_segments_rebinned(
         base_offset = elapsed_seconds(common_base, spec.dt_base)
         tt_common = tt_seg.astype(np.float64) + base_offset
 
-        # If two FITS files overlap, keep the earlier file and remove duplicate/backward columns.
-        keep = tt_common > last_time
-        if not np.any(keep):
-            print(
-                f"  [{polar_label}] skipped fully overlapping segment: {spec.source_path}"
-            )
-            continue
-        if not np.all(keep):
-            removed = int(np.count_nonzero(~keep))
-            print(f"  [{polar_label}] removed {removed} overlapping time column(s).")
-            z_seg = z_seg[:, keep]
-            tt_common = tt_common[keep]
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
+        fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
+        native = spec.freq[fi0 : fi1 + 1]
+        if raw_freq is not None and (
+            native.shape != raw_freq.shape
+            or not np.allclose(native, raw_freq, atol=1e-3, rtol=0)
+        ):
+            raise ValueError("Frequency axes are inconsistent before rebinning")
+        raw_freq = native
+        _, frequency_bounds = selected_bounds(spec.freq, fi0, fi1, f_bin)
+        _, bounds = selected_bounds(
+            spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds
+        )
+        bounds_parts.append(bounds + base_offset if bounds is not None else None)
 
         if freq_ref is None:
             freq_ref = freq_seg
@@ -868,7 +894,6 @@ def _read_polarization_segments_rebinned(
 
         z_parts.append(z_seg)
         t_parts.append(tt_common)
-        last_time = float(tt_common[-1])
 
     if not z_parts or freq_ref is None:
         raise ValueError(
@@ -877,6 +902,22 @@ def _read_polarization_segments_rebinned(
 
     z_all = np.concatenate(z_parts, axis=1)
     t_all = np.concatenate(t_parts)
+    order = np.argsort(t_all, kind="stable")
+    t_all, z_all = t_all[order], z_all[:, order]
+    time_bounds = None
+    if all(bounds is not None for bounds in bounds_parts):
+        time_bounds = np.concatenate(bounds_parts)[order]
+    keep = np.r_[True, np.diff(t_all) > 0]
+    for i in np.flatnonzero(~keep):
+        if not np.array_equal(z_all[:, i], z_all[:, i - 1], equal_nan=True) or (
+            time_bounds is not None
+            and not np.array_equal(time_bounds[i], time_bounds[i - 1])
+        ):
+            raise ValueError(f"Conflicting {polar_label} samples at {t_all[i]} seconds")
+    if not keep.all():
+        z_all, t_all = z_all[:, keep], t_all[keep]
+        if time_bounds is not None:
+            time_bounds = time_bounds[keep]
 
     if t_all.size >= 3:
         dt = np.diff(t_all)
@@ -885,11 +926,11 @@ def _read_polarization_segments_rebinned(
             warnings.warn(
                 f"Detected a possible time gap in merged {polar_label} data: "
                 f"median dt={median_dt:.6g}s, max dt={float(np.nanmax(dt)):.6g}s. "
-                "imshow uses a continuous time extent, so inspect the file boundary if the plot looks stretched.",
+                "Check sample coverage at the file boundary.",
                 stacklevel=2,
             )
 
-    return z_all, t_all, freq_ref
+    return z_all, t_all, freq_ref, time_bounds, frequency_bounds
 
 
 def calc_polarization_ratio(
@@ -1000,34 +1041,6 @@ def get_color_limits(
             vmin = np.nanpercentile(data, cfg.vmin_pct)
             vmax = np.nanpercentile(data, cfg.vmax_pct)
         return float(vmin), float(vmax)
-
-
-def _datetime_list_from_seconds(
-    dt_base: datetime.datetime, seconds_array: np.ndarray
-) -> list[datetime.datetime]:
-    return [shift_datetime(dt_base, float(seconds)) for seconds in seconds_array]
-
-
-def _prepare_imshow_extent(
-    data: np.ndarray,
-    time_seconds: np.ndarray,
-    freq: np.ndarray,
-    dt_base: datetime.datetime,
-) -> tuple[np.ndarray, list[float], list[datetime.datetime], np.ndarray, bool]:
-    """Prepare image data, datetime x extent, and ascending y extent for imshow."""
-    freq_flipped = False
-    if freq.size >= 2 and float(freq[0]) > float(freq[-1]):
-        data = data[::-1, :].copy()
-        freq = freq[::-1].copy()
-        freq_flipped = True
-
-    f_min = float(np.nanmin(freq))
-    f_max = float(np.nanmax(freq))
-    dt_list = _datetime_list_from_seconds(dt_base, time_seconds)
-    x_start_num = mdates.date2num(dt_list[0])
-    x_end_num = mdates.date2num(dt_list[-1])
-    extent = [x_start_num, x_end_num, f_min, f_max]
-    return data, extent, dt_list, freq, freq_flipped
 
 
 def _configure_datetime_axis(
@@ -1181,12 +1194,20 @@ def _datetime_to_unix_ms_utc(dt_value: datetime.datetime) -> int:
     return int(dt_value.timestamp() * 1000)
 
 
-def _parse_drift_datetime(value, fallback_num=None) -> datetime.datetime:
+def _parse_drift_datetime(value, fallback_num=None) -> TimeStamp | datetime.datetime:
+    stamp = parse_timestamp_value(value)
     if fallback_num is not None:
         try:
-            return _date_num_to_datetime(float(fallback_num))
-        except Exception:
+            plotted = _date_num_to_datetime(float(fallback_num))
+        except (TypeError, ValueError, OverflowError):
             pass
+        else:
+            # Older selections rounded ISO to milliseconds. Keep the more
+            # precise plot time unless both refer to the same UTC microsecond.
+            if stamp is None or stamp.to_datetime() != plotted:
+                return plotted
+    if stamp is not None:
+        return stamp
     parsed = _parse_datetime_value(value)
     if parsed is None:
         raise ValueError(f"Cannot parse drift-rate datetime: {value!r}")
@@ -1293,24 +1314,7 @@ def load_drift_selection_json(path: str) -> list[dict]:
 
 def _spectrogram_coord_from_pixel(metadata: dict, x_px: float, y_px: float) -> dict:
     """Map preview-image pixel coordinates back to spectrum time/frequency coordinates."""
-    bbox = metadata["axes_bbox_px"]
-    if not (
-        bbox["left"] <= x_px <= bbox["right"] and bbox["top"] <= y_px <= bbox["bottom"]
-    ):
-        raise ValueError("Pixel is outside the spectrogram axes")
-    xf = (x_px - bbox["left"]) / (bbox["right"] - bbox["left"])
-    yf = (y_px - bbox["top"]) / (bbox["bottom"] - bbox["top"])
-    xnum = metadata["x_start_num"] + xf * (
-        metadata["x_end_num"] - metadata["x_start_num"]
-    )
-    freq_val = metadata["f_max_mhz"] - yf * (
-        metadata["f_max_mhz"] - metadata["f_min_mhz"]
-    )
-    return {
-        "time_num": float(xnum),
-        "time_iso": _date_num_to_datetime(xnum).isoformat(timespec="milliseconds"),
-        "frequency_mhz": float(freq_val),
-    }
+    return _canonical_drift_rate._spectrogram_coord_from_pixel(metadata, x_px, y_px)
 
 
 def render_spectrogram_selection_preview(
@@ -1327,7 +1331,8 @@ def render_spectrogram_selection_preview(
     dpi = int(_cfg_get(cfg, "dpi", 300))
     fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=dpi)
 
-    x0, x1 = cache.display_time_nums
+    grid = SpectrumGrid.from_cache(cache)
+    x0, x1, f_min, f_max = grid.extent
     from solar_apps.workflows.common.image_naming import (
         configured_scientific_image_path,
     )
@@ -1351,17 +1356,7 @@ def render_spectrogram_selection_preview(
     )
     os.makedirs(os.path.dirname(preview_path) or ".", exist_ok=True)
     os.makedirs(os.path.dirname(metadata_path) or ".", exist_ok=True)
-    f_min = float(np.nanmin(cache.freq))
-    f_max = float(np.nanmax(cache.freq))
-    im = ax.imshow(
-        cache.data,
-        extent=[x0, x1, f_min, f_max],
-        origin="lower",
-        aspect="auto",
-        cmap=cache.cmap,
-        vmin=cache.vmin,
-        vmax=cache.vmax,
-    )
+    im = grid.draw(ax, cmap=cache.cmap, vmin=cache.vmin, vmax=cache.vmax)
     ax.set_title(cache.title)
     ax.set_xlabel("Time (UT)")
     ax.set_ylabel("Frequency (MHz)")
@@ -1369,8 +1364,6 @@ def render_spectrogram_selection_preview(
     ax.xaxis.set_major_formatter(
         mdates.DateFormatter(_cfg_get(cfg, "xtick_format", "%H:%M:%S"))
     )
-    ax.set_xlim(x0, x1)
-    ax.set_ylim(f_min, f_max)
     fig.colorbar(im, ax=ax, pad=0.01, label=cache.cbar_label)
     fig.autofmt_xdate(rotation=0)
     fig.tight_layout()
@@ -1389,6 +1382,8 @@ def render_spectrogram_selection_preview(
     dt0 = _date_num_to_datetime(x0)
     dt1 = _date_num_to_datetime(x1)
     metadata = {
+        "cso": True,
+        "sample_grid": grid.metadata(cache.time_values),
         "fig_width_px": fig_width_px,
         "fig_height_px": fig_height_px,
         "axes_bbox_px": axes_bbox_px,
@@ -1409,264 +1404,11 @@ def render_spectrogram_selection_preview(
 
 
 def _drift_selection_html(metadata: dict, interactive: dict) -> str:
-    metadata_json = json.dumps(metadata)
-    interactive_json = json.dumps(interactive)
-    html = """<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>CSO drift-rate endpoint selection</title>
-<style>
-body { margin: 0; font-family: Arial, sans-serif; background: #202124; color: #f1f3f4; }
-.bar { display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: #111; position: sticky; top: 0; z-index: 3; }
-button { padding: 7px 10px; border: 1px solid #555; background: #2d2f31; color: white; cursor: pointer; border-radius: 4px; }
-button:hover { background: #3a3d40; }
-#status { margin-left: auto; color: #d7e3fc; white-space: nowrap; }
-#wrap { position: relative; display: inline-block; margin: 14px; }
-#spec { display: block; max-width: calc(100vw - 28px); height: auto; }
-#overlay { position: absolute; left: 0; top: 0; pointer-events: auto; }
-#hint { padding: 0 14px 12px; color: #c9d1d9; line-height: 1.5; }
-</style>
-</head>
-<body>
-<div class="bar">
-  <button id="undo">Undo last point</button>
-  <button id="delete">Delete last line</button>
-  <button id="clear">Clear all</button>
-  <button id="check">Check mapping</button>
-  <button id="save">Save</button>
-  <button id="finish">Save & Continue</button>
-  <span id="status">Move over the spectrum</span>
-</div>
-<div id="wrap">
-  <img id="spec" src="/preview.png" alt="spectrogram">
-  <canvas id="overlay"></canvas>
-</div>
-<div id="hint">
-  Click two points for each drift-rate line. The first point is the start point and the second point is the end point.
-  A preview line follows the mouse before the end point is fixed. Top = high frequency, bottom = low frequency.
-</div>
-<script>
-const metadata = __METADATA_JSON__;
-const interactive = __INTERACTIVE_JSON__;
-const img = document.getElementById('spec');
-const canvas = document.getElementById('overlay');
-const ctx = canvas.getContext('2d');
-const statusEl = document.getElementById('status');
-let points = [];
-let lines = [];
-let currentMouse = null;
-const colors = interactive.line_color_cycle || ['white','cyan','lime','yellow','magenta','orange'];
-
-function scaleInfo() {
-  return {sx: img.clientWidth / metadata.fig_width_px, sy: img.clientHeight / metadata.fig_height_px};
-}
-function resizeCanvas() {
-  canvas.width = img.clientWidth;
-  canvas.height = img.clientHeight;
-  canvas.style.width = img.clientWidth + 'px';
-  canvas.style.height = img.clientHeight + 'px';
-  draw();
-}
-function eventPixel(ev) {
-  const rect = img.getBoundingClientRect();
-  const s = scaleInfo();
-  return {x: (ev.clientX - rect.left) / s.sx, y: (ev.clientY - rect.top) / s.sy};
-}
-function inAxes(p) {
-  const b = metadata.axes_bbox_px;
-  return p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom;
-}
-function mapCoord(p) {
-  const b = metadata.axes_bbox_px;
-  const xf = (p.x - b.left) / (b.right - b.left);
-  const yf = (p.y - b.top) / (b.bottom - b.top);
-  const xnum = metadata.x_start_num + xf * (metadata.x_end_num - metadata.x_start_num);
-  const f = metadata.f_max_mhz - yf * (metadata.f_max_mhz - metadata.f_min_mhz);
-  const unix_ms = metadata.x_start_unix_ms + xf * (metadata.x_end_unix_ms - metadata.x_start_unix_ms);
-  const iso = new Date(unix_ms).toISOString().replace('Z','');
-  return {time_num: xnum, time_iso: iso, frequency_mhz: f};
-}
-function fmtTime(iso) {
-  const t = iso.split('T')[1] || iso.split(' ')[1] || iso;
-  return t.substring(0, 12);
-}
-function drift(a, b) {
-  const dt = (b.time_num - a.time_num) * 86400.0;
-  return (b.frequency_mhz - a.frequency_mhz) / dt;
-}
-function drawPoint(p, color) {
-  const s = scaleInfo();
-  ctx.beginPath();
-  ctx.arc(p.x * s.sx, p.y * s.sy, 4, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.strokeStyle = '#000';
-  ctx.stroke();
-}
-function drawLineObj(line, idx) {
-  const s = scaleInfo();
-  const a = line._p1, b = line._p2;
-  ctx.strokeStyle = line.color;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(a.x * s.sx, a.y * s.sy);
-  ctx.lineTo(b.x * s.sx, b.y * s.sy);
-  ctx.stroke();
-  drawPoint(a, line.color);
-  drawPoint(b, line.color);
-  const mx = (a.x + b.x) * 0.5 * s.sx + 8;
-  const my = (a.y + b.y) * 0.5 * s.sy - 8 - idx * 4;
-  ctx.font = '13px Arial';
-  const text = `${line.label} df/dt=${line.rate.toFixed(2)} MHz/s`;
-  const w = ctx.measureText(text).width + 8;
-  ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(mx - 4, my - 15, w, 19);
-  ctx.fillStyle = line.color;
-  ctx.fillText(text, mx, my);
-}
-function drawPreviewLine() {
-  if (!interactive.show_preview_line) return;
-  if (points.length !== 1 || !currentMouse || !inAxes(currentMouse)) return;
-  const s = scaleInfo();
-  const a = points[0];
-  const b = currentMouse;
-  const color = colors[lines.length % colors.length];
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 2.0;
-  ctx.setLineDash([6, 4]);
-  ctx.beginPath();
-  ctx.moveTo(a.x * s.sx, a.y * s.sy);
-  ctx.lineTo(b.x * s.sx, b.y * s.sy);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  drawPoint(a, color);
-  drawPoint(b, color);
-  const ca = a.coord;
-  const cb = mapCoord(b);
-  const dt = (cb.time_num - ca.time_num) * 86400.0;
-  if (Math.abs(dt) > 1e-9) {
-    const rate = (cb.frequency_mhz - ca.frequency_mhz) / dt;
-    const mx = (a.x + b.x) * 0.5 * s.sx + 8;
-    const my = (a.y + b.y) * 0.5 * s.sy - 8;
-    const text = `preview df/dt=${rate.toFixed(2)} MHz/s`;
-    ctx.font = '13px Arial';
-    const w = ctx.measureText(text).width + 8;
-    ctx.fillStyle = 'rgba(0,0,0,0.65)';
-    ctx.fillRect(mx - 4, my - 15, w, 19);
-    ctx.fillStyle = color;
-    ctx.fillText(text, mx, my);
-  }
-  ctx.restore();
-}
-function drawCrosshair(p) {
-  if (!interactive.show_crosshair || !p || !inAxes(p)) return;
-  const s = scaleInfo();
-  const b = metadata.axes_bbox_px;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1;
-  ctx.setLineDash([3, 3]);
-  ctx.beginPath();
-  ctx.moveTo(b.left * s.sx, p.y * s.sy);
-  ctx.lineTo(b.right * s.sx, p.y * s.sy);
-  ctx.moveTo(p.x * s.sx, b.top * s.sy);
-  ctx.lineTo(p.x * s.sx, b.bottom * s.sy);
-  ctx.stroke();
-  ctx.restore();
-}
-function draw() {
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  lines.forEach(drawLineObj);
-  points.forEach(p => drawPoint(p, colors[lines.length % colors.length]));
-  drawPreviewLine();
-  drawCrosshair(currentMouse);
-}
-function addPoint(p) {
-  const coord = mapCoord(p);
-  p.coord = coord;
-  points.push(p);
-  if (points.length === 1) {
-    statusEl.textContent = 'Start point fixed. Move mouse to preview line; click again to set end point.';
-  }
-  if (points.length === 2) {
-    if (!interactive.allow_multiple_lines) lines = [];
-    const idx = lines.length + 1;
-    const color = colors[(idx - 1) % colors.length];
-    const rate = drift(points[0].coord, points[1].coord);
-    const label = 'drift_' + String(idx).padStart(3, '0');
-    lines.push({
-      label, color, rate,
-      t_start: points[0].coord.time_iso,
-      t_start_num: points[0].coord.time_num,
-      f_start_mhz: points[0].coord.frequency_mhz,
-      t_end: points[1].coord.time_iso,
-      t_end_num: points[1].coord.time_num,
-      f_end_mhz: points[1].coord.frequency_mhz,
-      mode: 'manual_endpoint',
-      note: '',
-      _p1: points[0],
-      _p2: points[1]
-    });
-    points = [];
-    statusEl.textContent = `${label} saved. Move to the next start point or Save & Continue.`;
-  }
-  draw();
-}
-img.addEventListener('load', resizeCanvas);
-window.addEventListener('resize', resizeCanvas);
-canvas.addEventListener('mousemove', ev => {
-  const p = eventPixel(ev);
-  if (!inAxes(p)) {
-    currentMouse = null;
-    statusEl.textContent = 'outside axes';
-    draw();
-    return;
-  }
-  currentMouse = p;
-  const c = mapCoord(p);
-  statusEl.textContent = `Time: ${fmtTime(c.time_iso)}   Frequency: ${c.frequency_mhz.toFixed(1)} MHz`;
-  draw();
-});
-canvas.addEventListener('mouseleave', () => { currentMouse = null; draw(); });
-canvas.addEventListener('click', ev => {
-  const p = eventPixel(ev);
-  if (!inAxes(p)) {
-    statusEl.textContent = 'Click ignored: outside axes';
-    return;
-  }
-  currentMouse = p;
-  addPoint(p);
-});
-document.getElementById('undo').onclick = () => { if (points.length > 0) points.pop(); currentMouse = null; draw(); };
-document.getElementById('delete').onclick = () => { lines.pop(); draw(); };
-document.getElementById('clear').onclick = () => { points = []; lines = []; currentMouse = null; draw(); };
-document.getElementById('check').onclick = () => {
-  const b = metadata.axes_bbox_px;
-  const top = mapCoord({x:b.left, y:b.top});
-  const bottom = mapCoord({x:b.left, y:b.bottom});
-  statusEl.textContent = `Mapping check: top=${top.frequency_mhz.toFixed(1)} MHz, bottom=${bottom.frequency_mhz.toFixed(1)} MHz`;
-};
-async function post(path) {
-  const payload = lines.map(l => ({
-    label: l.label, color: l.color, mode: l.mode,
-    t_start: l.t_start, t_start_num: l.t_start_num, f_start_mhz: l.f_start_mhz,
-    t_end: l.t_end, t_end_num: l.t_end_num, f_end_mhz: l.f_end_mhz,
-    note: l.note || ''
-  }));
-  const resp = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lines: payload})});
-  statusEl.textContent = await resp.text();
-}
-document.getElementById('save').onclick = () => post('/api/save');
-document.getElementById('finish').onclick = () => post('/api/finish');
-resizeCanvas();
-</script>
-</body>
-</html>"""
-    return html.replace("__METADATA_JSON__", metadata_json).replace(
-        "__INTERACTIVE_JSON__", interactive_json
+    from solar_apps.workflows.radio.drift_selection_application import (
+        _drift_selection_html as selector_html,
     )
+
+    return selector_html(metadata, interactive)
 
 
 def launch_drift_selection_server(cache: DriftSpectrogramView, cfg) -> list[dict]:
@@ -1790,7 +1532,9 @@ def get_or_load_drift_rate_results(
         selection_path = str(cli_path)
     interactive = _drift_interactive_cfg(cfg)
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _canonical_drift_rate._selection_key(
+        cache, mode, selection_path, launch_policy
+    )
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
 
@@ -1846,6 +1590,10 @@ def get_or_load_drift_rate_results(
 
     results = [calculate_drift_rate_from_line(line) for line in lines]
     results = _mark_drift_range_warnings(results, cache)
+    if mode == "interactive_manual":
+        cache_key = _canonical_drift_rate._selection_key(
+            cache, mode, selection_path, launch_policy
+        )
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 
@@ -1931,8 +1679,8 @@ def save_drift_rate_diagnostics_once(
                     "source_file": source_file,
                     "label": result.label,
                     "mode": result.mode,
-                    "t_start": result.t_start.isoformat(timespec="milliseconds"),
-                    "t_end": result.t_end.isoformat(timespec="milliseconds"),
+                    "t_start": _canonical_drift_rate._datetime_iso_ms(result.t_start),
+                    "t_end": _canonical_drift_rate._datetime_iso_ms(result.t_end),
                     "f_start_mhz": result.f_start_mhz,
                     "f_end_mhz": result.f_end_mhz,
                     "duration_s": result.duration_s,
@@ -1951,12 +1699,12 @@ def save_drift_rate_diagnostics_once(
 def _build_drift_spectrogram_view(
     cfg: PlotConfig,
     items: list[dict],
-    display_data_list: list[np.ndarray],
-    extent_list: list[list[float]],
-    freq_out: np.ndarray,
+    time_nums: np.ndarray,
+    time_values: list[TimeStamp],
+    freq: np.ndarray,
 ) -> DriftSpectrogramView | None:
     """Use the plotted SUM spectrum, when available, as the measurement background."""
-    if not items or not display_data_list or not extent_list:
+    if not items:
         return None
 
     preferred = None
@@ -1973,8 +1721,6 @@ def _build_drift_spectrogram_view(
         preferred = 0
 
     item = items[preferred]
-    extent = extent_list[preferred]
-    data = display_data_list[preferred]
     source_files = []
     try:
         source_files = get_config_file_paths(cfg)
@@ -1987,10 +1733,11 @@ def _build_drift_spectrogram_view(
     )
 
     return DriftSpectrogramView(
-        data=data,
-        time_nums=np.linspace(float(extent[0]), float(extent[1]), data.shape[1]),
-        display_time_nums=(float(extent[0]), float(extent[1])),
-        freq=np.asarray(freq_out, dtype=float),
+        data=item["data"],
+        time_nums=time_nums,
+        display_time_nums=(float(time_nums[0]), float(time_nums[-1])),
+        time_values=time_values,
+        freq=freq,
         title=str(item.get("title", "CSO dynamic spectrum")),
         cmap=str(item.get("cmap", "jet")),
         vmin=item.get("vmin"),
@@ -2116,7 +1863,11 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     _validate_contiguous_time_coverage(cso_r_specs, t_start_dt, t_end_dt, "RR")
 
     common_base = min(spec.dt_base for spec in [*cso_l_specs, *cso_r_specs])
-    t_bin, f_bin = calc_bin_sizes_for_specs(cso_l_specs, cfg, t_start_dt, t_end_dt)
+    t_bin, f_bin = map(
+        min,
+        calc_bin_sizes_for_specs(cso_l_specs, cfg, t_start_dt, t_end_dt),
+        calc_bin_sizes_for_specs(cso_r_specs, cfg, t_start_dt, t_end_dt),
+    )
 
     estimated_data_size_mb = _estimate_raw_selection_mb(
         cso_l_specs, cfg, t_start_dt, t_end_dt
@@ -2152,7 +1903,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     if optimal_workers == 1:
         print("Processing sequentially with 1 worker for memory control...")
         print("  Processing LL polarization...")
-        Z_l, tt, freq = _read_polarization_segments_rebinned(
+        Z_l, tt, freq, tx, fy = _read_polarization_segments_rebinned(
             cso_l_specs,
             cfg,
             t_start_dt,
@@ -2167,7 +1918,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         gc.collect()
 
         print("  Processing RR polarization...")
-        Z_r, tt_r, freq_r = _read_polarization_segments_rebinned(
+        Z_r, tt_r, freq_r, tx_r, fy_r = _read_polarization_segments_rebinned(
             cso_r_specs,
             cfg,
             t_start_dt,
@@ -2209,8 +1960,8 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
                 polar_key = future_to_polar[future]
                 results_dict[polar_key] = future.result()
 
-            Z_l, tt, freq = results_dict["LL"]
-            Z_r, tt_r, freq_r = results_dict["RR"]
+            Z_l, tt, freq, tx, fy = results_dict["LL"]
+            Z_r, tt_r, freq_r, tx_r, fy_r = results_dict["RR"]
 
     if Z_l.shape != Z_r.shape:
         raise ValueError(
@@ -2223,15 +1974,24 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
             "LL/RR frequency axes are inconsistent after multi-file merging."
         )
 
+    for left, right, atol in ((tx, tx_r, 1e-6), (fy, fy_r, 1e-3)):
+        if (left is None) != (right is None) or (
+            left is not None and not np.allclose(left, right, rtol=0, atol=atol)
+        ):
+            raise ValueError("LL/RR sampling bounds differ")
+
     Z_sum = Z_l + Z_r
     ratio = calc_polarization_ratio(Z_r, Z_l)
 
-    dt_list = _datetime_list_from_seconds(common_base, tt)
+    # Keep exact UTC samples for selection. Only plotting uses date numbers.
+    origin = normalize_time(common_base)
+    time_values = [origin.shift(float(seconds)) for seconds in tt]
+    time_nums, time_bounds = plot_time_axis(time_values, tt, tx)
     print("Axis diagnostics:")
     print(f"  common dt_base: {common_base.isoformat()}")
     print(f"  tt[0], tt[-1]: {float(tt[0]):.6f}, {float(tt[-1]):.6f}")
-    print(f"  first displayed datetime: {dt_list[0].isoformat()}")
-    print(f"  last displayed datetime: {dt_list[-1].isoformat()}")
+    print(f"  first displayed datetime: {time_values[0].utc}")
+    print(f"  last displayed datetime: {time_values[-1].utc}")
     print(f"  freq[0], freq[-1]: {float(freq[0]):.6f}, {float(freq[-1]):.6f}")
 
     print("Data diagnostics:")
@@ -2308,29 +2068,13 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         print("No plot items selected, exiting")
         return
 
-    display_data_list = []
-    extent_list = []
-    freq_out = None
-    freq_flipped = False
-    for item in items:
-        data_out, extent, dt_list_i, freq_out_i, flipped = _prepare_imshow_extent(
-            item["data"], tt, freq, common_base
-        )
-        display_data_list.append(data_out)
-        extent_list.append(extent)
-        dt_list = dt_list_i
-        freq_out = freq_out_i
-        freq_flipped = freq_flipped or flipped
-
-    x_start_num, x_end_num = extent_list[0][0], extent_list[0][1]
-    f_min, f_max = extent_list[0][2], extent_list[0][3]
-    print(f"  frequency flipped: {freq_flipped}")
-
     drift_results: list[DriftRateResult] = []
     drift_cache = _build_drift_spectrogram_view(
-        cfg, items, display_data_list, extent_list, freq_out
+        cfg, items, time_nums, time_values, freq
     )
     if drift_cache is not None:
+        drift_cache.time_bounds = time_bounds
+        drift_cache.frequency_bounds = fy
         if _cfg_get(cfg, "export_drift_selection_preview", False):
             preview_path, _metadata = render_spectrogram_selection_preview(
                 drift_cache, cfg
@@ -2366,39 +2110,25 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         sharey=True,
         constrained_layout=True,  # Better layout management
     )
-    fig.subplots_adjust(hspace=0.15)
 
     if n == 1:
         axs = [axs]
 
-    for idx, (ax, item, display_data, extent) in enumerate(
-        zip(axs, items, display_data_list, extent_list, strict=False)
-    ):
+    for idx, (ax, item) in enumerate(zip(axs, items, strict=True)):
+        grid = SpectrumGrid(
+            item["data"], time_nums, freq, time_bounds=time_bounds, frequency_bounds=fy
+        )
+        x_start_num, x_end_num, f_min, f_max = grid.extent
         if item["plot_type"] == "ratio":
             norm, vmin, vmax = _get_ratio_norm_and_limits(item["data"], cfg)
             print(f"  ratio display limits: vmin={vmin:.6f}, vmax={vmax:.6f}")
-            im = ax.imshow(
-                display_data,
-                extent=extent,
-                origin="lower",
-                aspect="auto",
-                cmap=item["cmap"],
-                norm=norm,
-            )
+            im = grid.draw(ax, cmap=item["cmap"], norm=norm)
         else:
-            im = ax.imshow(
-                display_data,
-                extent=extent,
-                origin="lower",
-                aspect="auto",
-                cmap=item["cmap"],
-                vmin=item["vmin"],
-                vmax=item["vmax"],
-            )
+            im = grid.draw(ax, cmap=item["cmap"], vmin=item["vmin"], vmax=item["vmax"])
         ax.set_title(item["title"], fontsize=12)
 
+        AxisConfigManager.configure_frequency_axis(ax, cfg, grid.freq)
         ax.set_ylim(f_min, f_max)
-        AxisConfigManager.configure_frequency_axis(ax, cfg, freq_out)
 
         if idx == len(items) - 1:
             _configure_datetime_axis(ax, cfg, x_start_num, x_end_num)
@@ -2425,9 +2155,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
                     )
                     # 添加文本标签（只在有标签显示时才添加）
                     if cfg.show_axis_labels:
-                        x_min = mdates.date2num(dt_list[0])
-                        x_max = mdates.date2num(dt_list[-1])
-                        x_pos = x_min + 0.01 * (x_max - x_min)
+                        x_pos = x_start_num + 0.01 * (x_end_num - x_start_num)
                         ax.text(
                             x_pos,
                             freq_val + 0.01 * (cfg.f_end - cfg.f_start),

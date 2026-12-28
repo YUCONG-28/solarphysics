@@ -88,12 +88,14 @@ def extract_timestamp_from_filename(filename: str) -> TimeStamp:
                 f"Ambiguous numeric timestamp suffix in {filename}: use a dotted fraction "
                 "or an explicit radio/time-scale label"
             )
+    # Check fractional precision before the scale. A trailing product number
+    # (e.g. _TAI.2.magnetogram) must not make the regex backtrack away from TAI.
     patterns = [
-        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:?\d{2}|_TAI|_UTC)?(?!\d|\.\d)",
-        r"\d{4}-\d{2}-\d{2}T\d{6}(?:\.\d{1,9})?(?:Z|_TAI|_UTC)?(?!\d|\.\d)",
-        r"(?<!\d)\d{8}[T_-]\d{6}(?:\.\d{1,9})?(?:_TAI|_UTC|Z)?(?!\d|\.\d)",
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?!\d|\.\d)(?:Z|[+-]\d{2}:?\d{2}|_TAI|_UTC)?(?!\d)",
+        r"\d{4}-\d{2}-\d{2}T\d{6}(?:\.\d{1,9})?(?!\d|\.\d)(?:Z|_TAI|_UTC)?(?!\d)",
+        r"(?<!\d)\d{8}[T_-]\d{6}(?:\.\d{1,9})?(?!\d|\.\d)(?:_TAI|_UTC|Z)?(?!\d)",
         r"(?<!\d)\d{14}[ \t]+\d{1,3}(?:_TAI|_UTC)?(?!\d)",
-        r"(?<!\d)\d{14}(?:\.\d{1,9}|\d{1,9})?(?:_TAI|_UTC|Z)?(?!\d|\.\d)",
+        r"(?<!\d)\d{14}(?:\.\d{1,9}|\d{1,9})?(?!\d|\.\d)(?:_TAI|_UTC|Z)?(?!\d)",
     ]
     for pattern in patterns:
         match = re.search(pattern, timestamp_text, re.IGNORECASE)

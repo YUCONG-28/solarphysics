@@ -247,18 +247,9 @@ def test_cso_lazy_and_overlay_windows_use_si_offset_axis():
 
 
 def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
-    import astropy.coordinates
-
-    from solar_toolkit.hmi.overlay import run_overlay_workflow
+    from solar_toolkit.hmi import overlay
 
     base, end = datetime(2016, 12, 31, 23, 59, 59), datetime(2017, 1, 1)
-    monkeypatch.setattr(
-        "solar_toolkit.io.discovery.get_sorted_fits_files",
-        lambda path, **kw: (
-            [("hmi", base)] if path.endswith("hmi") else [("aia1", end), ("aia2", end)]
-        ),
-    )
-    monkeypatch.setattr("solar_toolkit.hmi.overlay.scan_fits", lambda path: [])
     monkeypatch.setattr(
         "solar_toolkit.visualization.plotting.setup_chinese_font", lambda: None
     )
@@ -268,17 +259,39 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "solar_toolkit._utils.memory.optimized_gc_collect", lambda: None
     )
-    monkeypatch.setattr(astropy.coordinates, "SkyCoord", lambda **kwargs: None)
+    # SunPy constructs real SkyCoord objects during its first map import.
+    # Supply a tiny reference WCS and spy only on the workflow's FITS reads.
+    header = fits.Header(
+        {
+            "DATE-OBS": end.isoformat(),
+            "CTYPE1": "HPLN-TAN",
+            "CTYPE2": "HPLT-TAN",
+            "CUNIT1": "arcsec",
+            "CUNIT2": "arcsec",
+            "CRPIX1": 3.0,
+            "CRPIX2": 3.0,
+            "CDELT1": 1.0,
+            "CDELT2": 1.0,
+            "HGLN_OBS": 0.0,
+            "HGLT_OBS": 0.0,
+            "DSUN_OBS": 149597870700.0,
+        }
+    )
+    for name, stamp in [("aia/aia1", end), ("aia/aia2", end), ("hmi/hmi", base)]:
+        path = tmp_path / f"{name}.fits"
+        path.parent.mkdir(exist_ok=True)
+        header["DATE-OBS"] = stamp.isoformat()
+        fits.writeto(path, np.ones((5, 5)), header)
+    load_map = overlay._load_fits_map
     calls = []
-    reference = SimpleNamespace(
-        coordinate_frame=None, submap=lambda *args, **kw: SimpleNamespace(wcs=None)
-    )
-    monkeypatch.setattr(
-        "solar_toolkit.hmi.overlay._load_fits_map",
-        lambda path: calls.append(path) or reference,
-    )
+
+    def read_reference(path):
+        calls.append(path.name)
+        return load_map(path)
+
+    monkeypatch.setattr(overlay, "_load_fits_map", read_reference)
     assert (
-        run_overlay_workflow(
+        overlay.run_overlay_workflow(
             tmp_path / "aia",
             tmp_path / "hmi",
             tmp_path / "out",
@@ -288,4 +301,4 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
         )
         == []
     )
-    assert calls == ["aia2"]  # No science image reads occur for rejected matches.
+    assert calls == ["aia2.fits"]  # No science image reads occur for rejected matches.

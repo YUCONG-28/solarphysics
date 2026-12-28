@@ -274,15 +274,22 @@ def parse_timestamp_value(value):
 
 
 def index_range_from_values(
-    arr: np.ndarray, lo: float, hi: float, allow_full_fallback: bool = True
+    arr: np.ndarray, lo: float, hi: float, allow_full_fallback: bool = False
 ) -> tuple[int, int] | None:
-    arr = np.asarray(arr)
+    """Return inclusive first and last matching indices, or None for no coverage.
+
+    Bounds use the units of the input axis and may be reversed. Masked and
+    nonfinite values never establish coverage. Explicitly setting
+    ``allow_full_fallback=True`` retains the legacy whole-axis slice for a
+    nonempty axis with no matches. The input is not modified.
+    """
+    arr = np.ma.asarray(arr)
     if lo > hi:
         lo, hi = hi, lo
     mask = np.isfinite(arr) & (arr >= lo) & (arr <= hi)
     idx = np.flatnonzero(mask)
     if idx.size == 0:
-        if allow_full_fallback:
+        if allow_full_fallback and arr.size:
             return 0, len(arr) - 1
         return None
     return int(idx[0]), int(idx[-1])

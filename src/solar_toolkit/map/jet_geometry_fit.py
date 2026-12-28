@@ -655,7 +655,7 @@ def fit_jet_geometry(
     loss="linear",
     cross_validate=True,
     max_nfev=400,
-    cancelled=None
+    cancelled=None,
 ):
     """Compare conditional joint fits in the two original image coordinate systems.
 

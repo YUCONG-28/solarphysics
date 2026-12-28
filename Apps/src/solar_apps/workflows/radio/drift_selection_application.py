@@ -25,12 +25,18 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import numpy as np
 
+from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
+from solar_toolkit.radio.drift_rate import (
+    _datetime_iso_ms,
+    _selection_key,
+    _spectrogram_coord_from_pixel as _spectrogram_coord_from_pixel,
+    assert_spectrogram_mapping_not_flipped,
+)
 from solar_toolkit.radio.io import DRIFT_RATE_DIAGNOSTIC_FIELDS
 from solar_toolkit.radio.io import drift_output_path as _drift_output_path
 from solar_toolkit.radio.io import parse_datetime_value as _parse_datetime_value
 from solar_toolkit.radio.spectrogram import (
     _date_num_to_datetime,
-    _spectrogram_display_data_extent,
     _spectrogram_time_locator,
 )
 from solar_apps.workflows.common.image_naming import configured_scientific_image_path
@@ -108,10 +114,6 @@ _CSO_DRIFT_RATE_PROFILE = _DriftRateCalculationProfile(
 _UNSET_DRIFT_TIME = object()
 
 
-def _datetime_iso_ms(value: datetime.datetime) -> str:
-    return value.replace(tzinfo=None).isoformat(timespec="milliseconds")
-
-
 def _drift_line_time(line: dict, key: str) -> datetime.datetime:
     parsed = _parse_datetime_value(line.get(key))
     if parsed is None:
@@ -163,40 +165,6 @@ def _mark_drift_range_warnings(results, cache):
     return results
 
 
-def _spectrogram_coord_from_pixel(
-    metadata: dict, x_pixel: float, y_pixel: float
-) -> dict:
-    bbox = metadata["axes_bbox_px"]
-    left = float(bbox["left"])
-    right = float(bbox["right"])
-    top = float(bbox["top"])
-    bottom = float(bbox["bottom"])
-    if x_pixel < left or x_pixel > right or y_pixel < top or y_pixel > bottom:
-        raise ValueError("click outside spectrogram axes")
-    x_frac = (float(x_pixel) - left) / max(right - left, 1e-12)
-    y_frac = (float(y_pixel) - top) / max(bottom - top, 1e-12)
-    x_num = float(metadata["x_start_num"]) + x_frac * (
-        float(metadata["x_end_num"]) - float(metadata["x_start_num"])
-    )
-    f_max = float(metadata["f_max_mhz"])
-    f_min = float(metadata["f_min_mhz"])
-    freq = f_max - y_frac * (f_max - f_min)
-    dt = _date_num_to_datetime(x_num)
-    return {
-        "time_num": x_num,
-        "time_iso": _datetime_iso_ms(dt),
-        "frequency_mhz": float(freq),
-    }
-
-
-def assert_spectrogram_mapping_not_flipped(metadata):
-    bbox = metadata["axes_bbox_px"]
-    top_left = _spectrogram_coord_from_pixel(metadata, bbox["left"], bbox["top"])
-    bottom_left = _spectrogram_coord_from_pixel(metadata, bbox["left"], bbox["bottom"])
-    if top_left["frequency_mhz"] <= bottom_left["frequency_mhz"]:
-        raise AssertionError("Spectrogram selector mapping is flipped")
-
-
 def save_drift_selection_json(path, lines, cache, cfg):
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     payload = {
@@ -239,6 +207,7 @@ def _load_drift_selection_payload(path) -> dict:
 
 
 def render_spectrogram_selection_preview(cache, cfg) -> tuple[str, dict]:
+    """Save a UTC/MHz preview and its observed cell map without changing the cache."""
     x_start, x_end = cache.display_time_nums
     configured_name = cfg.get(
         "drift_rate_selection_preview_png",
@@ -259,18 +228,10 @@ def render_spectrogram_selection_preview(cache, cfg) -> tuple[str, dict]:
     metadata_path = _drift_output_path(cfg, "drift_rate_selection_metadata_json")
     os.makedirs(os.path.dirname(png_path) or ".", exist_ok=True)
     os.makedirs(os.path.dirname(metadata_path) or ".", exist_ok=True)
-    display_data, extent, f_min, f_max = _spectrogram_display_data_extent(cache)
+    grid = SpectrumGrid.from_cache(cache)
+    x_start, x_end, f_min, f_max = grid.extent
     fig, ax = plt.subplots(figsize=(12, 7), dpi=int(cfg.get("dpi", 150)))
-    ax.imshow(
-        display_data,
-        extent=extent,
-        origin="lower",
-        aspect="auto",
-        cmap=cache.cmap,
-        vmin=cache.vmin,
-        vmax=cache.vmax,
-    )
-    ax.set_ylim(f_min, f_max)
+    grid.draw(ax, cmap=cache.cmap, vmin=cache.vmin, vmax=cache.vmax)
     ax.set_title(cache.title)
     ax.set_xlabel("Time (UT)")
     ax.set_ylabel("Frequency (MHz)")
@@ -285,10 +246,11 @@ def render_spectrogram_selection_preview(cache, cfg) -> tuple[str, dict]:
     fig.autofmt_xdate()
     fig.tight_layout()
     fig.canvas.draw()
-    width_px, height_px = fig.canvas.get_width_height()
+    width_px, height_px = fig.canvas.get_width_height(physical=True)
     bbox = ax.get_window_extent()
     metadata = {
         "png_path": png_path,
+        "sample_grid": grid.metadata(cache.time_datetimes),
         "fig_width_px": int(width_px),
         "fig_height_px": int(height_px),
         "axes_bbox_px": {
@@ -369,10 +331,11 @@ def _drift_selection_html(metadata, interactive):
 <title>Drift-rate selection</title>
 <style>
 body {{ margin: 0; font-family: Arial, sans-serif; background: #202124; color: #f1f3f4; }}
-.bar {{ display: flex; gap: 8px; align-items: center; padding: 10px 14px; background: #111; position: sticky; top: 0; z-index: 3; }}
+.bar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; background: #111; position: sticky; top: 0; z-index: 3; }}
 button {{ padding: 7px 10px; border: 1px solid #555; background: #2d2f31; color: white; cursor: pointer; border-radius: 4px; }}
 button:hover {{ background: #3a3d40; }}
-#status {{ margin-left: auto; color: #d7e3fc; }}
+/* A longer hover or selection message must not move the canvas under the pointer. */
+#status {{ flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow-x: auto; color: #d7e3fc; }}
 #wrap {{ position: relative; display: inline-block; margin: 14px; }}
 #spec {{ display: block; max-width: calc(100vw - 28px); height: auto; }}
 #overlay {{ position: absolute; left: 0; top: 0; pointer-events: auto; }}
@@ -428,12 +391,34 @@ function inAxes(p) {{
   const b = metadata.axes_bbox_px;
   return p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom;
 }}
+const grid = metadata.sample_grid;
+const valid = grid && atob(grid.valid_bits);
+function cell(edges, value) {{
+  if (value < edges[0] || value > edges[edges.length - 1]) return -1;
+  let low = 0, high = edges.length - 1;
+  while (high - low > 1) {{
+    const mid = (low + high) >>> 1;
+    if (edges[mid] <= value) low = mid;
+    else high = mid;
+  }}
+  return low;
+}}
 function mapCoord(p) {{
   const b = metadata.axes_bbox_px;
   const xf = (p.x - b.left) / (b.right - b.left);
   const yf = (p.y - b.top) / (b.bottom - b.top);
   const xnum = metadata.x_start_num + xf * (metadata.x_end_num - metadata.x_start_num);
   const f = metadata.f_max_mhz - yf * (metadata.f_max_mhz - metadata.f_min_mhz);
+  if (grid) {{
+    let col = cell(grid.x_edges, xnum);
+    if (col > 0 && grid.time_nums[col - 1] === xnum) col -= 1;
+    const row = cell(grid.y_edges, f);
+    if (col < 0 || row < 0) return null;
+    const bit = row * grid.time_nums.length + col;
+    if (!(valid.charCodeAt(bit >>> 3) & (1 << (bit & 7)))) return null;
+    return {{time_num: grid.time_nums[col], time_iso: grid.time_iso[col],
+            tai_ns: grid.tai_ns[col], frequency_mhz: grid.frequency_mhz[row]}};
+  }}
   const unix_ms = metadata.x_start_unix_ms + xf * (metadata.x_end_unix_ms - metadata.x_start_unix_ms);
   const d = new Date(unix_ms);
   const iso = d.toISOString().replace('Z','');
@@ -441,10 +426,21 @@ function mapCoord(p) {{
 }}
 function fmtTime(iso) {{
   const t = iso.split('T')[1] || iso.split(' ')[1] || iso;
-  return t.substring(0, 12);
+  return t;
+}}
+function observedPoint(p) {{
+  const coord = mapCoord(p);
+  if (!coord) return null;
+  const b = metadata.axes_bbox_px;
+  const xf = (coord.time_num - metadata.x_start_num) / (metadata.x_end_num - metadata.x_start_num);
+  const yf = (metadata.f_max_mhz - coord.frequency_mhz) / (metadata.f_max_mhz - metadata.f_min_mhz);
+  return {{x: b.left + xf * (b.right - b.left), y: b.top + yf * (b.bottom - b.top), coord}};
+}}
+function elapsed(a,b) {{
+  return grid ? Number(BigInt(b.tai_ns) - BigInt(a.tai_ns)) / 1e9 : (b.time_num - a.time_num) * 86400.0;
 }}
 function drift(a,b) {{
-  const dt = (b.time_num - a.time_num) * 86400.0;
+  const dt = elapsed(a,b);
   return (b.frequency_mhz - a.frequency_mhz) / dt;
 }}
 function drawPoint(p, color) {{
@@ -497,8 +493,8 @@ function drawPreviewLine() {{
   drawPoint(a, color);
   drawPoint(b, color);
   const ca = a.coord;
-  const cb = mapCoord(b);
-  const dt = (cb.time_num - ca.time_num) * 86400.0;
+  const cb = b.coord;
+  const dt = elapsed(ca, cb);
   if (Math.abs(dt) > 1e-9) {{
     const rate = (cb.frequency_mhz - ca.frequency_mhz) / dt;
     const mx = (a.x + b.x) * 0.5 * s.sx + 8;
@@ -537,8 +533,10 @@ function draw() {{
   drawCrosshair(currentMouse);
 }}
 function addPoint(p) {{
-  const coord = mapCoord(p);
-  p.coord = coord;
+  if (points.length && elapsed(points[0].coord, p.coord) === 0) {{
+    statusEl.textContent = 'Choose a different time for the second point';
+    return;
+  }}
   points.push(p);
   if (points.length === 1) {{
     statusEl.textContent = 'Start point fixed. Move mouse to preview line; click again to set end point.';
@@ -576,8 +574,13 @@ canvas.addEventListener('mousemove', ev => {{
     draw();
     return;
   }}
-  currentMouse = p;
-  const c = mapCoord(p);
+  currentMouse = observedPoint(p);
+  if (!currentMouse) {{
+    statusEl.textContent = 'No observed sample';
+    draw();
+    return;
+  }}
+  const c = currentMouse.coord;
   statusEl.textContent = `Time: ${{fmtTime(c.time_iso)}}   Frequency: ${{c.frequency_mhz.toFixed(1)}} MHz`;
   draw();
 }});
@@ -591,21 +594,21 @@ canvas.addEventListener('click', ev => {{
     statusEl.textContent = 'Click ignored: outside axes';
     return;
   }}
-  currentMouse = p;
-  addPoint(p);
+  currentMouse = observedPoint(p);
+  if (currentMouse) addPoint(currentMouse);
+  else statusEl.textContent = 'Click ignored: no observed sample';
   draw();
 }});
 document.getElementById('undo').onclick = () => {{ if (points.length > 0) points.pop(); currentMouse = null; draw(); }};
 document.getElementById('delete').onclick = () => {{ lines.pop(); draw(); }};
 document.getElementById('clear').onclick = () => {{ points = []; lines = []; currentMouse = null; draw(); }};
 document.getElementById('check').onclick = () => {{
-  const b = metadata.axes_bbox_px;
-  const top = mapCoord({{x:b.left, y:b.top}});
-  const bottom = mapCoord({{x:b.left, y:b.bottom}});
-  statusEl.textContent = `Mapping check: top=${{top.frequency_mhz.toFixed(1)}} MHz, bottom=${{bottom.frequency_mhz.toFixed(1)}} MHz`;
+  statusEl.textContent = `Mapping check: top=${{metadata.f_max_mhz.toFixed(1)}} MHz, bottom=${{metadata.f_min_mhz.toFixed(1)}} MHz`;
 }};
 async function post(path) {{
   const payload = lines.map(l => ({{
+    ...(metadata.cso ? {{mode: 'manual_endpoint', t_start_num: l._p1.coord.time_num,
+                       t_end_num: l._p2.coord.time_num}} : {{}}),
     label: l.label, t_start: l.t_start, f_start_mhz: l.f_start_mhz,
     t_end: l.t_end, f_end_mhz: l.f_end_mhz, color: l.color, note: l.note || ''
   }}));
@@ -739,7 +742,7 @@ def get_or_load_drift_rate_results(
         selection_path = cfg["_drift_selection_cli_path"]
     interactive = dict(cfg.get("drift_rate_interactive", {}) or {})
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
     selection_exists = os.path.exists(selection_path)
@@ -804,6 +807,8 @@ def get_or_load_drift_rate_results(
         return []
     results = [calculate_drift_rate_from_line(line) for line in lines]
     results = _mark_drift_range_warnings(results, cache)
+    if mode == "interactive_manual":
+        cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 

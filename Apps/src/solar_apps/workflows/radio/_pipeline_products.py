@@ -550,6 +550,8 @@ def _save_drift_selection_products(
             "vmin": cache.vmin,
             "vmax": cache.vmax,
             "colorbar_label": cache.cbar_label,
+            "time_bounds": getattr(cache, "time_bounds", None),
+            "frequency_bounds": getattr(cache, "frequency_bounds", None),
         }
     )
     try:
