@@ -73,7 +73,9 @@ def save_drift_selection_artifacts(
 
     Pass a frequency-by-time matrix, UTC timestamps or Matplotlib date
     numbers, and an ascending or descending MHz axis. All images use the
-    same measured grid. Masks and nonfinite samples stay unavailable in
+    same measured grid. For cropped data, pass the original cache's
+    ``time_bounds`` (date numbers) and ``frequency_bounds`` (MHz) via
+    ``config`` as pairs of edges per sample. Masks and nonfinite samples stay unavailable in
     the saved cell map. Return the artifact paths and status without
     modifying inputs. Invalid shapes or coordinates raise ValueError.
     """
@@ -83,7 +85,7 @@ def save_drift_selection_artifacts(
         return {"status": "skipped", "reason": "disabled", "saved": []}
 
     out_dir = ensure_output_dir(output_dir)
-    display = _prepare_display(spectrogram_data, time_axis, frequency_axis_mhz)
+    display = _prepare_display(spectrogram_data, time_axis, frequency_axis_mhz, cfg)
     rows = _normalize_selections(selections)
     batch_generated_at = datetime.now(timezone.utc)
     display_frame = pd.DataFrame(
@@ -187,14 +189,21 @@ def save_drift_selection_artifacts(
     }
 
 
-def _prepare_display(spectrogram_data, time_axis, frequency_axis_mhz):
+def _prepare_display(spectrogram_data, time_axis, frequency_axis_mhz, cfg=None):
+    cfg = cfg or {}
     data = np.asanyarray(spectrogram_data)
     time_nums, time_values = _display_times(time_axis)
     if data.ndim != 2:
         raise ValueError("spectrogram_data must be a 2D array")
     if data.shape[1] != len(time_nums) and data.shape[0] == len(time_nums):
         data = data.T
-    grid = SpectrumGrid(data, time_nums, frequency_axis_mhz)
+    grid = SpectrumGrid(
+        data,
+        time_nums,
+        frequency_axis_mhz,
+        time_bounds=cfg.get("time_bounds"),
+        frequency_bounds=cfg.get("frequency_bounds"),
+    )
     freq = np.ravel(frequency_axis_mhz)
     return {
         "grid": grid,
@@ -484,11 +493,7 @@ def _datetime_to_num(value):
 def _num_to_iso(value):
     if not np.isfinite(value):
         return ""
-    return (
-        mdates.num2date(float(value))
-        .replace(tzinfo=None)
-        .isoformat(timespec="milliseconds")
-    )
+    return _sample_iso(parse_timestamp_value(mdates.num2date(float(value))))
 
 
 def _float_or_nan(value):

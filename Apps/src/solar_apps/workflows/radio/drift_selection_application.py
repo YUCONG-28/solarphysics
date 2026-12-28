@@ -28,6 +28,7 @@ import numpy as np
 from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
 from solar_toolkit.radio.drift_rate import (
     _datetime_iso_ms,
+    _selection_key,
     _spectrogram_coord_from_pixel as _spectrogram_coord_from_pixel,
     assert_spectrogram_mapping_not_flipped,
 )
@@ -227,9 +228,7 @@ def render_spectrogram_selection_preview(cache, cfg) -> tuple[str, dict]:
     metadata_path = _drift_output_path(cfg, "drift_rate_selection_metadata_json")
     os.makedirs(os.path.dirname(png_path) or ".", exist_ok=True)
     os.makedirs(os.path.dirname(metadata_path) or ".", exist_ok=True)
-    grid = SpectrumGrid(
-        cache.data, cache.time_nums, cache.freq, cache.display_time_nums
-    )
+    grid = SpectrumGrid.from_cache(cache)
     x_start, x_end, f_min, f_max = grid.extent
     fig, ax = plt.subplots(figsize=(12, 7), dpi=int(cfg.get("dpi", 150)))
     grid.draw(ax, cmap=cache.cmap, vmin=cache.vmin, vmax=cache.vmax)
@@ -411,7 +410,8 @@ function mapCoord(p) {{
   const xnum = metadata.x_start_num + xf * (metadata.x_end_num - metadata.x_start_num);
   const f = metadata.f_max_mhz - yf * (metadata.f_max_mhz - metadata.f_min_mhz);
   if (grid) {{
-    const col = cell(grid.x_edges, xnum);
+    let col = cell(grid.x_edges, xnum);
+    if (col > 0 && grid.time_nums[col - 1] === xnum) col -= 1;
     const row = cell(grid.y_edges, f);
     if (col < 0 || row < 0) return null;
     const bit = row * grid.time_nums.length + col;
@@ -742,7 +742,7 @@ def get_or_load_drift_rate_results(
         selection_path = cfg["_drift_selection_cli_path"]
     interactive = dict(cfg.get("drift_rate_interactive", {}) or {})
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
     selection_exists = os.path.exists(selection_path)
@@ -807,6 +807,8 @@ def get_or_load_drift_rate_results(
         return []
     results = [calculate_drift_rate_from_line(line) for line in lines]
     results = _mark_drift_range_warnings(results, cache)
+    if mode == "interactive_manual":
+        cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 

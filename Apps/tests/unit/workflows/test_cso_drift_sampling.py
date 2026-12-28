@@ -172,3 +172,78 @@ def test_cso_requested_rebin_must_not_hide_internal_gaps(tmp_path):
     )
     assert cso.calc_bin_sizes(spec, cfg) == (1, 1)
     assert cso.calc_bin_sizes_for_specs([spec], cfg, cfg.t_start, cfg.t_end) == (1, 1)
+
+
+def test_cropped_cso_retains_time_and_frequency_breaks(tmp_path):
+    start = datetime(2000, 1, 1)
+    cfg = cso.PlotConfig(
+        t_start=start + timedelta(seconds=1),
+        t_end=start + timedelta(seconds=14),
+        f_start=101,
+        f_end=112,
+        rebin_t_target=1,
+        rebin_f_target=1,
+    )
+    spec = cso.LazySpectrogram(
+        np.arange(16).reshape(4, 4),
+        np.array([15, 14, 1, 0]),
+        np.array([113, 112, 101, 100]),
+        "RR",
+        start.isoformat(),
+        "SFU",
+        start,
+        str(tmp_path / "spectra.fits"),
+    )
+    assert cso.calc_bin_sizes_for_specs([spec], cfg, cfg.t_start, cfg.t_end) == (1, 1)
+    data, times, freq, tx, fy = cso._read_polarization_segments_rebinned(
+        [spec], cfg, cfg.t_start, cfg.t_end, 1, 1, start, "RR"
+    )
+    np.testing.assert_array_equal(times, [1, 14])
+    np.testing.assert_array_equal(data, [[6, 5], [10, 9]])
+    np.testing.assert_array_equal(tx, [[0.5, 1.5], [13.5, 14.5]])
+    np.testing.assert_array_equal(fy, [[111.5, 112.5], [100.5, 101.5]])
+
+
+@pytest.mark.parametrize("module", ["library", "selector", "source_map", "cso"])
+def test_changed_drift_file_or_window_does_not_reuse_previous_results(tmp_path, module):
+    from solar_toolkit.radio import drift_rate
+    from solar_apps.workflows.radio import (
+        _source_map_workflow_core,
+        drift_selection_application,
+    )
+    from types import SimpleNamespace
+
+    api = {
+        "library": drift_rate,
+        "selector": drift_selection_application,
+        "source_map": _source_map_workflow_core,
+        "cso": cso,
+    }[module]
+    file = tmp_path / "line.json"
+    cache = SimpleNamespace(
+        source_file="one",
+        freq=np.array([100, 120]),
+        display_time_nums=mdates.date2num(
+            [datetime(2000, 1, 1), datetime(2000, 1, 1, 0, 1)]
+        ),
+    )
+    cfg = dict(
+        enable_drift_rate_overlay=True,
+        drift_rate_mode="manual_json",
+        drift_rate_selection_json=str(file),
+        _drift_selection_cli_path=str(file),
+    )
+    for seconds in (1, 3):
+        line = dict(
+            t_start="2000-01-01T00:00:00",
+            t_end=f"2000-01-01T00:00:0{seconds}",
+            f_start_mhz=110,
+            f_end_mhz=101,
+        )
+        other = tmp_path / "replacement.json"
+        other.write_text(json.dumps([line]))
+        other.replace(file)
+        result = api.get_or_load_drift_rate_results(cache, cfg)[0]
+        assert result.duration_s == seconds and "out_of_range" not in result.warning
+    cache.display_time_nums += 1
+    assert "out_of_range" in api.get_or_load_drift_rate_results(cache, cfg)[0].warning

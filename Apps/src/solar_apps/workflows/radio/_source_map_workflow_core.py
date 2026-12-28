@@ -871,7 +871,8 @@ CONFIG = build_config(USER_CONFIG, DEFAULT_CONFIG)
 
 _SPECTROGRAM_CACHE: SpectrogramCache | None = None
 _SPECTROGRAM_CACHE_KEY: tuple | None = None
-_DRIFT_RATE_RESULTS_CACHE: dict[tuple[str, str], list[DriftRateResult]] = {}
+_SPECTROGRAM_UNIT_WARNINGS: tuple[str, ...] = ()
+_DRIFT_RATE_RESULTS_CACHE: dict[tuple, list[DriftRateResult]] = {}
 _DRIFT_RATE_DIAGNOSTIC_WRITTEN_KEYS = set()
 
 
@@ -1178,12 +1179,8 @@ def resolve_spectrogram_time_window(cfg, radio_time_range, dt_base, time_arr):
     return t_start, t_end, mode
 
 
-def _prepare_spectrogram_colorbar_label(cfg: dict):
-    """Resolve the spectrogram unit locally without changing the public helper."""
-
-    prepared = cfg.get("_spectrogram_unit_resolution")
-    if isinstance(prepared, dict):
-        return prepared
+def _prepare_spectrogram_colorbar_label(cfg: dict, source_files=None):
+    """Resolve units from the selected sources, respecting explicit overrides."""
     requested_pol = str(cfg.get("spectrogram_polarization", "sum")).strip().lower()
     if requested_pol in {"ratio", "polarization_ratio"}:
         # The common BUNIT cancels in (RR - LL) / (RR + LL).
@@ -1191,7 +1188,9 @@ def _prepare_spectrogram_colorbar_label(cfg: dict):
         default_label = "polarization ratio"
     else:
         headers = []
-        for path in _normalize_spectrogram_paths(cfg):
+        if source_files is None:
+            source_files = _normalize_spectrogram_paths(cfg)
+        for path in source_files:
             try:
                 with fits.open(path, memmap=True) as hdul:
                     headers.append(hdul[0].header.copy())
@@ -1219,7 +1218,7 @@ def _prepare_spectrogram_colorbar_label(cfg: dict):
 
 def get_spectrogram_cache(cfg: dict) -> SpectrogramCache | None:
     """Reuse a preloaded spectrum only for the same product and UTC window."""
-    global _SPECTROGRAM_CACHE, _SPECTROGRAM_CACHE_KEY
+    global _SPECTROGRAM_CACHE, _SPECTROGRAM_CACHE_KEY, _SPECTROGRAM_UNIT_WARNINGS
     if not _spectrogram_panel_enabled(cfg):
         return None
     radio_range = cfg.get("_spectrogram_radio_time_range")
@@ -1228,14 +1227,20 @@ def get_spectrogram_cache(cfg: dict) -> SpectrogramCache | None:
         cfg.get("spectrogram_colorbar_unit"),
     )
     if _SPECTROGRAM_CACHE is None or _SPECTROGRAM_CACHE_KEY != key:
+        cache = build_spectrogram_cache(cfg, radio_range)
+        if cache is None:
+            cfg["_spectrogram_unit_warnings"] = []
+            return None
         # A generated label for one product must not become a user override
         # when the same configuration is reused with another polarization.
         prepared = dict(cfg)
-        _prepare_spectrogram_colorbar_label(prepared)
-        _SPECTROGRAM_CACHE = build_spectrogram_cache(prepared, radio_range)
-        # Batch sidecars inherit unit warnings from the preloaded request.
-        cfg["_spectrogram_unit_warnings"] = prepared["_spectrogram_unit_warnings"]
+        _prepare_spectrogram_colorbar_label(prepared, cache.source_files)
+        cache.cbar_label = prepared["spectrogram_colorbar_label"]
+        _SPECTROGRAM_CACHE = cache
+        _SPECTROGRAM_UNIT_WARNINGS = tuple(prepared["_spectrogram_unit_warnings"])
         _SPECTROGRAM_CACHE_KEY = key
+    # Batch sidecars inherit unit warnings even when using a fresh config.
+    cfg["_spectrogram_unit_warnings"] = list(_SPECTROGRAM_UNIT_WARNINGS)
     return _SPECTROGRAM_CACHE
 
 
@@ -1253,7 +1258,9 @@ def get_or_load_drift_rate_results(
         selection_path = cfg["_drift_selection_cli_path"]
     interactive = dict(cfg.get("drift_rate_interactive", {}) or {})
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _canonical_radio_drift._selection_key(
+        cache, mode, selection_path, launch_policy
+    )
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
     selection_exists = os.path.exists(selection_path)
@@ -1318,6 +1325,10 @@ def get_or_load_drift_rate_results(
         return []
     results = [calculate_drift_rate_from_line(line) for line in lines]
     results = _mark_drift_range_warnings(results, cache)
+    if mode == "interactive_manual":
+        cache_key = _canonical_radio_drift._selection_key(
+            cache, mode, selection_path, launch_policy
+        )
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 

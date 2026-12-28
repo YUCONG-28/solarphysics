@@ -55,7 +55,7 @@ from solar_toolkit.radio._lazy_spectrogram import (  # noqa: E402
 )
 from solar_toolkit.radio._spectrogram_grid import (  # noqa: E402
     SpectrumGrid,
-    display_bin_size,
+    selected_bounds,
 )
 from solar_toolkit.radio._time import shift_datetime, table_timestamp  # noqa: E402
 from solar_toolkit.radio.io import parse_timestamp_value  # noqa: E402
@@ -265,9 +265,11 @@ class DriftSpectrogramView:
     source_file: str
     source_files: list[str] = field(default_factory=list)
     time_values: list[TimeStamp] = field(default_factory=list)
+    time_bounds: np.ndarray | None = None
+    frequency_bounds: np.ndarray | None = None
 
 
-_DRIFT_RATE_RESULTS_CACHE: dict[tuple[str, str, str], list[DriftRateResult]] = {}
+_DRIFT_RATE_RESULTS_CACHE: dict[tuple, list[DriftRateResult]] = {}
 _DRIFT_RATE_DIAGNOSTIC_WRITTEN_KEYS: set[tuple[str, str]] = set()
 
 DRIFT_RATE_DIAGNOSTIC_FIELDS = [
@@ -768,8 +770,8 @@ def calc_bin_sizes(spec: LazySpectrogram, cfg: PlotConfig):
     t_bin = max(1, n_t // cfg.rebin_t_target) if cfg.rebin_t_target else 1
     f_bin = max(1, n_f // cfg.rebin_f_target) if cfg.rebin_f_target else 1
     return (
-        display_bin_size(spec.time[ti0 : ti1 + 1], t_bin),
-        display_bin_size(spec.freq[fi0 : fi1 + 1], f_bin),
+        selected_bounds(spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds)[0],
+        selected_bounds(spec.freq, fi0, fi1, f_bin)[0],
     )
 
 
@@ -796,7 +798,7 @@ def calc_bin_sizes_for_specs(
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         n_t = ti1 - ti0 + 1
         n_f = fi1 - fi0 + 1
-        slices.append((spec.time[ti0 : ti1 + 1], spec.freq[fi0 : fi1 + 1]))
+        slices.append((spec, ti0, ti1, fi0, fi1))
         total_t += n_t
         min_t = n_t if min_t is None else min(min_t, n_t)
         min_f = n_f if min_f is None else min(min_f, n_f)
@@ -812,9 +814,11 @@ def calc_bin_sizes_for_specs(
     # A short edge segment must not be fully trimmed away by a larger global bin.
     t_bin = min(t_bin, max(1, min_t))
     f_bin = min(f_bin, max(1, min_f))
-    for times, frequencies in slices:
-        t_bin = display_bin_size(times, t_bin)
-        f_bin = display_bin_size(frequencies, f_bin)
+    for spec, ti0, ti1, fi0, fi1 in slices:
+        t_bin = selected_bounds(spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds)[
+            0
+        ]
+        f_bin = selected_bounds(spec.freq, fi0, fi1, f_bin)[0]
     return t_bin, f_bin
 
 
@@ -827,12 +831,14 @@ def _read_polarization_segments_rebinned(
     f_bin: int,
     common_base: datetime.datetime,
     polar_label: str,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Read all overlapping file segments for one polarization and concatenate in time."""
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """Read one polarization and its native bin bounds in seconds and MHz."""
     z_parts: list[np.ndarray] = []
     t_parts: list[np.ndarray] = []
     freq_ref: np.ndarray | None = None
-    last_time = -np.inf
+    bounds_parts = []
+    frequency_bounds = None
+    raw_freq = None
 
     for spec in specs:
         window = _overlap_window(spec, t_start, t_end)
@@ -857,18 +863,24 @@ def _read_polarization_segments_rebinned(
         base_offset = elapsed_seconds(common_base, spec.dt_base)
         tt_common = tt_seg.astype(np.float64) + base_offset
 
-        # If two FITS files overlap, keep the earlier file and remove duplicate/backward columns.
-        keep = tt_common > last_time
-        if not np.any(keep):
-            print(
-                f"  [{polar_label}] skipped fully overlapping segment: {spec.source_path}"
-            )
-            continue
-        if not np.all(keep):
-            removed = int(np.count_nonzero(~keep))
-            print(f"  [{polar_label}] removed {removed} overlapping time column(s).")
-            z_seg = z_seg[:, keep]
-            tt_common = tt_common[keep]
+        ti0, ti1 = _find_range(
+            spec.time,
+            elapsed_seconds(spec.dt_base, seg_start),
+            elapsed_seconds(spec.dt_base, seg_end),
+        )
+        fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
+        native = spec.freq[fi0 : fi1 + 1]
+        if raw_freq is not None and (
+            native.shape != raw_freq.shape
+            or not np.allclose(native, raw_freq, atol=1e-3, rtol=0)
+        ):
+            raise ValueError("Frequency axes are inconsistent before rebinning")
+        raw_freq = native
+        _, frequency_bounds = selected_bounds(spec.freq, fi0, fi1, f_bin)
+        _, bounds = selected_bounds(
+            spec.time, ti0, ti1, t_bin, spec.sample_bounds_seconds
+        )
+        bounds_parts.append(bounds + base_offset if bounds is not None else None)
 
         if freq_ref is None:
             freq_ref = freq_seg
@@ -885,7 +897,6 @@ def _read_polarization_segments_rebinned(
 
         z_parts.append(z_seg)
         t_parts.append(tt_common)
-        last_time = float(tt_common[-1])
 
     if not z_parts or freq_ref is None:
         raise ValueError(
@@ -894,6 +905,22 @@ def _read_polarization_segments_rebinned(
 
     z_all = np.concatenate(z_parts, axis=1)
     t_all = np.concatenate(t_parts)
+    order = np.argsort(t_all, kind="stable")
+    t_all, z_all = t_all[order], z_all[:, order]
+    time_bounds = None
+    if all(bounds is not None for bounds in bounds_parts):
+        time_bounds = np.concatenate(bounds_parts)[order]
+    keep = np.r_[True, np.diff(t_all) > 0]
+    for i in np.flatnonzero(~keep):
+        if not np.array_equal(z_all[:, i], z_all[:, i - 1], equal_nan=True) or (
+            time_bounds is not None
+            and not np.array_equal(time_bounds[i], time_bounds[i - 1])
+        ):
+            raise ValueError(f"Conflicting {polar_label} samples at {t_all[i]} seconds")
+    if not keep.all():
+        z_all, t_all = z_all[:, keep], t_all[keep]
+        if time_bounds is not None:
+            time_bounds = time_bounds[keep]
 
     if t_all.size >= 3:
         dt = np.diff(t_all)
@@ -906,7 +933,7 @@ def _read_polarization_segments_rebinned(
                 stacklevel=2,
             )
 
-    return z_all, t_all, freq_ref
+    return z_all, t_all, freq_ref, time_bounds, frequency_bounds
 
 
 def calc_polarization_ratio(
@@ -1307,9 +1334,7 @@ def render_spectrogram_selection_preview(
     dpi = int(_cfg_get(cfg, "dpi", 300))
     fig, ax = plt.subplots(figsize=(fig_width, fig_height), dpi=dpi)
 
-    grid = SpectrumGrid(
-        cache.data, cache.time_nums, cache.freq, window=cache.display_time_nums
-    )
+    grid = SpectrumGrid.from_cache(cache)
     x0, x1, f_min, f_max = grid.extent
     from solar_apps.workflows.common.image_naming import (
         configured_scientific_image_path,
@@ -1510,7 +1535,9 @@ def get_or_load_drift_rate_results(
         selection_path = str(cli_path)
     interactive = _drift_interactive_cfg(cfg)
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _canonical_drift_rate._selection_key(
+        cache, mode, selection_path, launch_policy
+    )
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
 
@@ -1566,6 +1593,10 @@ def get_or_load_drift_rate_results(
 
     results = [calculate_drift_rate_from_line(line) for line in lines]
     results = _mark_drift_range_warnings(results, cache)
+    if mode == "interactive_manual":
+        cache_key = _canonical_drift_rate._selection_key(
+            cache, mode, selection_path, launch_policy
+        )
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 
@@ -1835,7 +1866,11 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     _validate_contiguous_time_coverage(cso_r_specs, t_start_dt, t_end_dt, "RR")
 
     common_base = min(spec.dt_base for spec in [*cso_l_specs, *cso_r_specs])
-    t_bin, f_bin = calc_bin_sizes_for_specs(cso_l_specs, cfg, t_start_dt, t_end_dt)
+    t_bin, f_bin = map(
+        min,
+        calc_bin_sizes_for_specs(cso_l_specs, cfg, t_start_dt, t_end_dt),
+        calc_bin_sizes_for_specs(cso_r_specs, cfg, t_start_dt, t_end_dt),
+    )
 
     estimated_data_size_mb = _estimate_raw_selection_mb(
         cso_l_specs, cfg, t_start_dt, t_end_dt
@@ -1871,7 +1906,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     if optimal_workers == 1:
         print("Processing sequentially with 1 worker for memory control...")
         print("  Processing LL polarization...")
-        Z_l, tt, freq = _read_polarization_segments_rebinned(
+        Z_l, tt, freq, tx, fy = _read_polarization_segments_rebinned(
             cso_l_specs,
             cfg,
             t_start_dt,
@@ -1886,7 +1921,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         gc.collect()
 
         print("  Processing RR polarization...")
-        Z_r, tt_r, freq_r = _read_polarization_segments_rebinned(
+        Z_r, tt_r, freq_r, tx_r, fy_r = _read_polarization_segments_rebinned(
             cso_r_specs,
             cfg,
             t_start_dt,
@@ -1928,8 +1963,8 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
                 polar_key = future_to_polar[future]
                 results_dict[polar_key] = future.result()
 
-            Z_l, tt, freq = results_dict["LL"]
-            Z_r, tt_r, freq_r = results_dict["RR"]
+            Z_l, tt, freq, tx, fy = results_dict["LL"]
+            Z_r, tt_r, freq_r, tx_r, fy_r = results_dict["RR"]
 
     if Z_l.shape != Z_r.shape:
         raise ValueError(
@@ -1942,6 +1977,12 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
             "LL/RR frequency axes are inconsistent after multi-file merging."
         )
 
+    for left, right, atol in ((tx, tx_r, 1e-6), (fy, fy_r, 1e-3)):
+        if (left is None) != (right is None) or (
+            left is not None and not np.allclose(left, right, rtol=0, atol=atol)
+        ):
+            raise ValueError("LL/RR sampling bounds differ")
+
     Z_sum = Z_l + Z_r
     ratio = calc_polarization_ratio(Z_r, Z_l)
 
@@ -1949,6 +1990,9 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     origin = normalize_time(common_base)
     time_values = [origin.shift(float(seconds)) for seconds in tt]
     time_nums = mdates.date2num([sample.to_datetime() for sample in time_values])
+    time_bounds = (
+        None if tx is None else time_nums[:, None] + (tx - tt[:, None]) / 86400
+    )
     print("Axis diagnostics:")
     print(f"  common dt_base: {common_base.isoformat()}")
     print(f"  tt[0], tt[-1]: {float(tt[0]):.6f}, {float(tt[-1]):.6f}")
@@ -2035,6 +2079,8 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         cfg, items, time_nums, time_values, freq
     )
     if drift_cache is not None:
+        drift_cache.time_bounds = time_bounds
+        drift_cache.frequency_bounds = fy
         if _cfg_get(cfg, "export_drift_selection_preview", False):
             preview_path, _metadata = render_spectrogram_selection_preview(
                 drift_cache, cfg
@@ -2075,7 +2121,9 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
         axs = [axs]
 
     for idx, (ax, item) in enumerate(zip(axs, items, strict=True)):
-        grid = SpectrumGrid(item["data"], time_nums, freq)
+        grid = SpectrumGrid(
+            item["data"], time_nums, freq, time_bounds=time_bounds, frequency_bounds=fy
+        )
         x_start_num, x_end_num, f_min, f_max = grid.extent
         if item["plot_type"] == "ratio":
             norm, vmin, vmax = _get_ratio_norm_and_limits(item["data"], cfg)

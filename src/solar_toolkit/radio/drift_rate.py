@@ -22,7 +22,7 @@ from ..time import seconds_to_ns
 from ._spectrogram_grid import observed_cell
 from .io import DRIFT_RATE_DIAGNOSTIC_FIELDS, _sample_float, parse_timestamp_value
 from .io import drift_output_path as _drift_output_path
-from .spectrogram import _date_num_to_datetime
+from .spectrogram import _date_num_to_datetime, _source_identity
 
 __all__ = [
     "DriftRateResult",
@@ -308,6 +308,23 @@ def _load_drift_selection_payload(path) -> dict:
     return {"lines": payload} if isinstance(payload, list) else dict(payload)
 
 
+def _selection_key(cache, mode, path, policy):
+    """Range warnings depend on the plotted source as well as the saved line."""
+    try:
+        source = _source_identity(path)
+    except FileNotFoundError:
+        source = os.path.abspath(path)
+    return (
+        mode,
+        source,
+        policy,
+        cache.source_file,
+        tuple(cache.display_time_nums),
+        float(np.nanmin(cache.freq)),
+        float(np.nanmax(cache.freq)),
+    )
+
+
 def get_or_load_drift_rate_results(
     cache, cfg, launch_func=None
 ) -> list[DriftRateResult]:
@@ -323,7 +340,7 @@ def get_or_load_drift_rate_results(
     )
     interactive = dict(cfg.get("drift_rate_interactive", {}) or {})
     launch_policy = str(interactive.get("launch_policy", "cli_only") or "cli_only")
-    cache_key = (mode, os.path.abspath(selection_path), launch_policy)
+    cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     if cache_key in _DRIFT_RATE_RESULTS_CACHE:
         return _DRIFT_RATE_RESULTS_CACHE[cache_key]
     selection_exists = os.path.exists(selection_path)
@@ -366,6 +383,8 @@ def get_or_load_drift_rate_results(
     results = _mark_drift_range_warnings(
         [calculate_drift_rate_from_line(line) for line in lines], cache
     )
+    if mode == "interactive_manual":
+        cache_key = _selection_key(cache, mode, selection_path, launch_policy)
     _DRIFT_RATE_RESULTS_CACHE[cache_key] = results
     return results
 

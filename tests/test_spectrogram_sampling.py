@@ -194,3 +194,140 @@ def test_selected_endpoint_keeps_utc_precision_in_overlay_and_csv(tmp_path):
         row = next(csv.DictReader(handle))
     assert row["t_start"] == line["t_start"]
     assert row["t_end"] == "2017-01-01T00:00:00.000123"
+
+
+def _observation(tmp_path, times, freq=(100, 101, 119, 120), name="raw", **timing):
+    from astropy.io import fits
+
+    path = tmp_path / f"{name}.fits"
+    header = fits.Header({"DATE-OBS": "2000-01-01", "POLARIZA": "RR", **timing})
+    data = np.arange(len(freq) * len(times), dtype="f4").reshape(len(freq), -1) + 1
+    table = fits.BinTableHDU.from_columns(
+        [
+            fits.Column(name=key, format=f"{len(x)}D", unit=unit, array=[x])
+            for key, unit, x in (("time", "s", times), ("frequency", "MHz", freq))
+        ]
+    )
+    fits.HDUList([fits.PrimaryHDU(data, header), table]).writeto(path)
+    return str(path)
+
+
+def _build(paths, **options):
+    from solar_toolkit.radio.spectrogram import build_spectrogram_cache
+
+    return build_spectrogram_cache(
+        dict(
+            spectrogram_file_paths=paths,
+            spectrogram_polarization="RR",
+            spectrogram_use_log10=False,
+            **options,
+        )
+    )
+
+
+def test_cropped_grid_uses_original_support_before_reduction(tmp_path):
+    path = _observation(tmp_path, [20, 19, 1, 0], (120, 119, 101, 100))
+    cache = _build(
+        [path],
+        spectrogram_time_start=TIMES[1],
+        spectrogram_time_end=START + timedelta(seconds=19),
+        spectrogram_f_start=101,
+        spectrogram_f_end=119,
+        spectrogram_rebin_f_target=1,
+        spectrogram_rebin_t_target=1,
+    )
+    np.testing.assert_array_equal(cache.data, [[11, 10], [7, 6]])
+    fig, ax = plt.subplots()
+    try:
+        mesh = overlay_spectrogram_panel(ax, {}, TIMES[-1], cache)
+        assert not ax.lines
+        cells = mesh.get_array().reshape(3, 3)
+        assert cells.mask[1, :].all() and cells.mask[:, 1].all()
+    finally:
+        plt.close(fig)
+    save_drift_selection_artifacts(
+        cache.data,
+        cache.time_datetimes,
+        cache.freq,
+        [],
+        tmp_path,
+        config={
+            "time_bounds": cache.time_bounds,
+            "frequency_bounds": cache.frequency_bounds,
+        },
+    )
+    grid = json.loads((tmp_path / METADATA_JSON_NAME).read_text())["sample_grid"]
+    assert grid["frequency_mhz"] == [101, None, 119]
+    assert grid["time_iso"] == [
+        "2000-01-01T00:00:01.000",
+        None,
+        "2000-01-01T00:00:19.000",
+    ]
+
+
+def test_reversed_utc_grid_and_threshold():
+    from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
+
+    times = [START + timedelta(seconds=s) for s in [3.5, 2.5, 1, 0]]
+    grid = SpectrumGrid([[4, 3, 2, 1]], mdates.date2num(times), [101])
+    np.testing.assert_array_equal(grid.data, [[1, 2, 3, 4]])
+    assert grid.metadata(times)["time_iso"][1] == "2000-01-01T00:00:01.000"
+
+
+@pytest.mark.parametrize(
+    "times,freq",
+    [
+        ([0, 1, 1, 2], [101, 102]),
+        ([0, 3, 2], [101, 102]),
+        ([0, 1], [101, 900, 102]),
+        ([0, 1], [101, 101]),
+        ([0, 0.0000009, 0.0000018], [101, 102]),
+    ],
+)
+def test_invalid_coordinates_cannot_disappear_in_rebin(tmp_path, times, freq):
+    path = _observation(tmp_path, times, freq)
+    with pytest.raises(ValueError):
+        _build([path], spectrogram_rebin_f_target=1, spectrogram_rebin_t_target=1)
+
+
+def test_compare_original_frequencies_before_rebin(tmp_path):
+    paths = [
+        _observation(tmp_path, [0, 1], [131, 132, 133, 134]),
+        _observation(tmp_path, [2, 3], [130, 132, 133, 135], "other"),
+    ]
+    with pytest.raises(ValueError, match="frequency axes"):
+        _build(paths, spectrogram_rebin_f_target=1)
+
+
+def test_single_sample_and_decimal_endpoint(tmp_path):
+    one = _build([_observation(tmp_path, [1])])
+    assert one.time_datetimes == [TIMES[1]]
+    four = _build([_observation(tmp_path, [0, 0.1, 0.2, 0.1 + 0.2], name="decimal")])
+    assert len(four.time_datetimes) == 4
+
+
+def test_explicit_exposures_exclude_dead_time(tmp_path):
+    path = _observation(tmp_path, [1, 2, 3], TIMEDEL=0.1, TIMEPIXR=0.5)
+    cache = _build([path], spectrogram_rebin_t_target=1)
+    assert cache.data.shape == (4, 3)
+    fig, ax = plt.subplots()
+    try:
+        overlay_spectrogram_panel(ax, {}, START + timedelta(seconds=1.5), cache)
+        assert not ax.lines
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("width", [0.25, 1.0])
+def test_end_stamped_sample_not_assigned_to_next_bin(tmp_path, width):
+    from solar_toolkit.radio._spectrogram_grid import SpectrumGrid, observed_cell
+
+    path = _observation(tmp_path, [1, 2, 3], TIMEDEL=width, TIMEPIXR=1)
+    cache = _build([path])
+    grid = SpectrumGrid.from_cache(cache)
+    metadata = grid.metadata(cache.time_datetimes)
+    for center in cache.time_nums:
+        assert grid.covers(center)
+        assert observed_cell(metadata, center, 101)["time_num"] == center
+    if width < 1:
+        assert not grid.covers(cache.time_nums[0] + 0.01 / 86400)

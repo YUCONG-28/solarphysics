@@ -20,7 +20,9 @@ from solar_toolkit._utils.logging import timing_decorator
 from solar_toolkit.io import materialize_fits, resolve_fits_path
 from solar_toolkit.time import elapsed_seconds
 
-from .cso import cso_base_datetime
+from ._cso_spectrogram import polarization_order, read_cso_axes
+from ._spectrogram_grid import exposure_bounds
+from .cso import _starts_before_midnight, cso_base_datetime, cso_unit_from_header
 from .io import index_range_from_values
 
 
@@ -28,7 +30,12 @@ def _find_range(arr: np.ndarray, lo: float, hi: float) -> tuple[int, int]:
     """Select observed indices inclusively, without snapping to a distant edge."""
     if len(arr) == 0:
         raise ValueError("Cannot search an empty axis")
-    selection = index_range_from_values(arr, lo, hi)
+    if lo > hi:
+        lo, hi = hi, lo
+    # Include an endpoint that differs by one floating-point rounding step.
+    selection = index_range_from_values(
+        arr, np.nextafter(lo, -np.inf), np.nextafter(hi, np.inf)
+    )
     if selection is None:
         raise ValueError(
             f"Requested interval has no observed samples between {lo} and {hi}"
@@ -46,6 +53,7 @@ class LazySpectrogram:
     __slots__ = (
         "_raw",
         "time",
+        "sample_bounds_seconds",
         "freq",
         "polar",
         "dateobs",
@@ -72,12 +80,14 @@ class LazySpectrogram:
         bscale=1.0,
         bzero=0.0,
         blank=None,
+        sample_bounds_seconds=None,
     ):
         self._closed = False
         self._bscale, self._bzero, self._blank = bscale, bzero, blank
         self._raw = raw_memmap
         self.time = time_arr.astype(np.float64)
-        self.freq = freq_arr.astype(np.float32)
+        self.sample_bounds_seconds = sample_bounds_seconds
+        self.freq = freq_arr.astype(np.float64)
         self.polar = polar
         self.dateobs = dateobs
         self.unit = unit
@@ -191,6 +201,8 @@ def read_cso_fits(fn: str, *, cache_root=None):
     """
     Open FITS file, read metadata, and return (list of LazySpectrogram, hdu handle).
     The hdu must remain open until all read_slice_rebinned() calls complete.
+    Tabulated coordinates are converted to seconds and MHz, the defaults
+    for unitless columns. Explicit TIMEDEL bounds are in seconds.
     """
     stack = ExitStack()
     source = resolve_fits_path(fn)
@@ -213,22 +225,18 @@ def read_cso_fits(fn: str, *, cache_root=None):
         backing = None
         if raw is None or raw.ndim not in (2, 3):
             raise ValueError("CSO spectrogram data must be a 2D or 3D image")
-        time_ = np.array(hdu[1].data["time"], copy=True).ravel()
-        freq_ = np.array(hdu[1].data["frequency"], copy=True).ravel()
+        time_, freq_ = read_cso_axes(hdu[1], raw.shape)
+        bounds = exposure_bounds(time_, hdu[1].header, header)
 
         dateobs = header.get("DATE-OBS") or header.get("DATE_OBS")
         dt_base = cso_base_datetime(dateobs, time_)
 
-        if time_[0] < 0:
+        if _starts_before_midnight(time_):
             dateobs = dt_base.isoformat()
 
-        polars = header["POLARIZA"]
-        if header["NAXIS"] == 3 and polars == "RCP and LCP":
-            polars = "RL"
-        if raw.ndim == 3 and len(polars) != raw.shape[0]:
-            raise ValueError("Polarization labels do not match the CSO channel count")
-
-        unit = header.get("BUNIT") or header.get("QUANTITY", "K")
+        count = 1 if raw.ndim == 2 else raw.shape[0]
+        polars = polarization_order(header.get("POLARIZA"), count, source)
+        unit = cso_unit_from_header(header, default="K")
         scaling = {
             "bscale": float(header.get("BSCALE", 1)),
             "bzero": float(header.get("BZERO", 0)),
@@ -237,44 +245,25 @@ def read_cso_fits(fn: str, *, cache_root=None):
         if not np.isfinite([scaling["bscale"], scaling["bzero"]]).all():
             raise ValueError("FITS scale and offset must be finite")
 
-        if raw.ndim == 2:
+        for index, polar in enumerate(polars):
             results.append(
                 LazySpectrogram(
-                    raw,
+                    raw if raw.ndim == 2 else raw[index],
                     time_,
                     freq_,
-                    polars,
+                    polar,
                     dateobs,
                     unit,
                     dt_base,
                     str(source),
+                    sample_bounds_seconds=bounds,
                     **scaling,
                 )
             )
-            print(
-                f"  Single polarization: {polars}  Size: {raw.shape}  "
-                f"({raw.nbytes/1e9:.2f} GB, not loaded into memory)"
-            )
-        elif raw.ndim == 3:
-            for ii in range(raw.shape[0]):
-                polar = polars[ii] * 2
-                results.append(
-                    LazySpectrogram(
-                        raw[ii],
-                        time_,
-                        freq_,
-                        polar,
-                        dateobs,
-                        unit,
-                        dt_base,
-                        str(source),
-                        **scaling,
-                    )
-                )
-            print(
-                f"  Dual polarization  Full size: {raw.shape}  "
-                f"({raw.nbytes/1e9:.2f} GB, not loaded into memory)"
-            )
+        print(
+            f"  Polarization: {', '.join(polars)}  Size: {raw.shape}  "
+            f"({raw.nbytes/1e9:.2f} GB, not loaded into memory)"
+        )
 
         original_close = hdu.close
         closed = False
