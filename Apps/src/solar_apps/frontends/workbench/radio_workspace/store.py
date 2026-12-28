@@ -41,6 +41,7 @@ from .figure_media import (
     validate_png,
     validate_raster_image,
 )
+from .figure_time import FIGURE_TIME_MODEL_VERSION, merge_coverage_segments
 
 _MAX_USER_ROOTS = 32
 _FIGURE_PREVIEW_METADATA_FIELDS = frozenset(
@@ -51,11 +52,13 @@ _FIGURE_PREVIEW_METADATA_FIELDS = frozenset(
         "axis_mapping",
         "candidate_count",
         "candidate_limit",
+        "coverage_basis",
         "coverage_segments",
         "coverage_gaps",
         "discovered_file_count",
         "f_max_mhz",
         "f_min_mhz",
+        "figure_time_model_version",
         "first_frame_time",
         "frame_count",
         "frame_time",
@@ -780,9 +783,47 @@ class RadioWorkspaceStore:
                     and supplied_fingerprint != source["fingerprint"]
                 ):
                     raise RuntimeError("Figure preview source has changed")
+                metadata = source.get("metadata", {})
+                registered = source.get("temporal_binding") or {}
+                coverage = {}
+                if layer.visible and (
+                    registered.get("kind") == "spectrogram"
+                    or metadata.get("adapter") == "spectrogram-coverage"
+                ):
+                    # Older native snapshots stored already-bridged intervals.
+                    # A new preflight hash alone cannot recover lost gaps.
+                    if metadata.get("adapter") == "spectrogram-coverage":
+                        version = metadata.get("figure_time_model_version")
+                        if version != FIGURE_TIME_MODEL_VERSION:
+                            raise RuntimeError(
+                                "Outdated spectrogram coverage. Rebuild the preview "
+                                "and replace the Figure Studio layer."
+                            )
+                        coverage = {
+                            "figure_time_model_version": version,
+                            "coverage_basis": metadata.get("coverage_basis"),
+                        }
+                    # The fallback can change. The registered UTC union cannot.
+                    segments = merge_coverage_segments(
+                        registered.get("coverage_segments", []), maximum_gap_s=0
+                    )
+                    binding = layer.temporal_binding
+                    if (
+                        not segments
+                        or binding.kind != "spectrogram"
+                        or merge_coverage_segments(
+                            binding.coverage_segments, maximum_gap_s=0
+                        )
+                        != segments
+                    ):
+                        raise RuntimeError(
+                            "Spectrogram coverage differs from the registered "
+                            "preview. Rebuild the preview and replace this layer."
+                        )
                 resolved_references.append(
                     {
                         "type": "preview",
+                        **coverage,
                         "preview_id": source["preview_id"],
                         "fingerprint": source["fingerprint"],
                         "size": int(_path.stat().st_size),

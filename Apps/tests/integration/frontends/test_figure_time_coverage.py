@@ -16,6 +16,7 @@ from solar_apps.frontends.workbench.radio_workspace.contracts import (
     FIGURE_SCHEMA_VERSION,
 )
 from solar_apps.frontends.workbench.radio_workspace.figure_time import (
+    FIGURE_TIME_MODEL_VERSION,
     merge_coverage_segments,
     preflight_figure,
 )
@@ -165,10 +166,17 @@ def test_gap_export_requires_explicit_fallback_and_records_real_coverage(
     workspace = store.create_workspace()
     layer = _layer()
     binding = layer["temporal_binding"]
-    binding["fallback_policy"] = fallback
     layer["source"] = store.register_figure_preview(
-        workspace.id, {"temporal_binding": binding}, _png()
+        workspace.id,
+        {
+            "adapter": "spectrogram-coverage",
+            "coverage_basis": "sample_centers",
+            "figure_time_model_version": FIGURE_TIME_MODEL_VERSION,
+            "temporal_binding": binding,
+        },
+        _png(),
     )
+    binding["fallback_policy"] = fallback
     draft = {
         "workspace_id": workspace.id,
         "figure_schema_version": FIGURE_SCHEMA_VERSION,
@@ -207,7 +215,191 @@ def test_gap_export_requires_explicit_fallback_and_records_real_coverage(
     export_id = response.json["export"]["id"]
     manifest = client.get(f"{base}/exports/{export_id}").json["manifest"]
     decision = manifest["layer_decisions"][0]
+    assert (
+        manifest["preflight"]["figure_time_model_version"] == FIGURE_TIME_MODEL_VERSION
+    )
+    reference = decision["source_fingerprint"]["references"][0]
+    assert reference["coverage_basis"] == "sample_centers"
+    assert reference["figure_time_model_version"] == FIGURE_TIME_MODEL_VERSION
     assert decision["coverage_segments"] == binding["coverage_segments"]
     assert decision["coverage_gaps"] == [_segment(1.1, 1.5)]
     assert decision["matches"] == [match]
     assert match["annotation_required"] and match["fallback_applied"] == fallback
+
+
+@pytest.mark.parametrize("missing", ["nonfinite", "ratio", "log"])
+def test_coverage_requires_a_valid_selected_product_column(tmp_path, missing):
+    path = tmp_path / "product.fits"
+    data = np.ones((2, 3, 5), dtype=np.float32)
+    if missing == "nonfinite":
+        data[:, :2, 2] = np.nan
+    elif missing == "ratio":
+        data[1, :2, 2] = -1
+    else:
+        data[:, :2, 2] = -1
+    _write_spectrum(path, [1.1, 1.2, 1.3, 1.4, 1.5], [110, 120, 130], data)
+    preview = build_native_preview(
+        "spectrogram-coverage",
+        {
+            "primary_file": path,
+            "frequency_end": 125,
+            "polarization": "ratio" if missing == "ratio" else "sum",
+            "use_log10": missing == "log",
+        },
+        validate_path=str,
+    )
+    assert preview["coverage_segments"] == [_segment(1.1, 1.2), _segment(1.4, 1.5)]
+    first, second = preview["figure"]["data"]
+    assert first["x"][-1] == _utc(1.2)
+    assert second["x"][0] == _utc(1.4)
+    assert preview["metadata"]["coverage_basis"] == "sample_centers"
+
+
+def test_declared_exposures_define_coverage_and_plot_limits(tmp_path):
+    path = tmp_path / "exposures.fits"
+    data = np.ones((2, 2, 3), dtype=np.float32)
+    _write_spectrum(path, [1.1, 1.3, 1.5], [100, 101], data)
+    with fits.open(path, mode="update") as hdus:
+        hdus[0].header.update({"TIMEDEL": 0.1, "TIMEPIXR": 0.25, "TIMEUNIT": "s"})
+    preview = build_native_preview(
+        "spectrogram-coverage", {"primary_file": path}, validate_path=str
+    )
+    expected = [_segment(1.075, 1.175), _segment(1.275, 1.375), _segment(1.475, 1.575)]
+    assert preview["coverage_segments"] == expected
+    assert preview["metadata"]["coverage_basis"] == "declared_time_bins"
+    assert preview["figure"]["layout"]["xaxis"]["range"] == [_utc(1.075), _utc(1.575)]
+    for trace, segment in zip(preview["figure"]["data"], expected, strict=True):
+        assert trace["x"] == list(segment.values())
+
+
+def test_preview_rejects_all_missing_product(tmp_path):
+    path = tmp_path / "empty.fits"
+    _write_spectrum(path, [1, 2, 3], [100, 101], np.zeros((2, 2, 3)))
+    with pytest.raises(ValueError, match="finite"):
+        build_native_preview(
+            "spectrogram-coverage",
+            {"primary_file": path, "polarization": "ratio"},
+            validate_path=str,
+        )
+
+
+@pytest.mark.parametrize("change", ["merged", "timeless", "legacy"])
+def test_preflight_cannot_expand_registered_spectrogram_coverage(tmp_path, change):
+    store = RadioWorkspaceStore(tmp_path)
+    workspace = store.create_workspace()
+    layer = _layer()
+    metadata = {"temporal_binding": layer["temporal_binding"]}
+    if change == "legacy":
+        # Older snapshots already bridged gaps before persisting their binding.
+        layer["temporal_binding"]["coverage_segments"] = [_segment(0.9, 1.7)]
+        metadata["adapter"] = "spectrogram-coverage"
+    layer["source"] = store.register_figure_preview(workspace.id, metadata, _png())
+    if change == "merged":
+        layer["temporal_binding"]["coverage_segments"] = [_segment(0.9, 1.7)]
+    elif change == "timeless":
+        layer["temporal_binding"] = {"kind": "timeless"}
+    draft = {
+        "workspace_id": workspace.id,
+        "figure_schema_version": FIGURE_SCHEMA_VERSION,
+        "timeline": {"selected_time_iso": _utc(1.3)},
+        "layers": [layer],
+    }
+    app = Flask(__name__)
+    app.register_blueprint(
+        create_radio_blueprint(store=store, root_update_token="test")
+    )
+    response = app.test_client().post(
+        f"/api/radio/workspaces/{workspace.id}/figures/preflight", json={"draft": draft}
+    )
+    assert response.status_code == 409
+    assert "rebuild" in response.json["error"].lower()
+
+
+def test_fixed_tolerance_cannot_round_out_to_an_invalid_recommendation():
+    layer = _layer()
+    layer["temporal_binding"]["coverage_segments"] = [_segment(1.000002, 1.000006)]
+    fixed = {
+        "id": "camera",
+        "temporal_binding": {
+            "kind": "fixed",
+            "time_iso": _utc(1),
+            "tolerance_s": 1.6e-6,
+        },
+    }
+    result = preflight_figure(
+        {"timeline": {"selected_time_iso": _utc(1.000002)}, "layers": [layer, fixed]}
+    )
+    assert not result["ready"]
+    assert not result["common_valid_intervals"]
+    assert result["recommendation"]["action"] == "resolve_layers"
+
+
+def test_microsecond_grid_does_not_collapse_display_edges(tmp_path):
+    path = tmp_path / "microseconds.fits"
+    times = [1.1, 1.100001, 1.100002, 1.100003]
+    _write_spectrum(path, times, [100, 101], np.ones((2, 2, 4)))
+    preview = build_native_preview(
+        "spectrogram-coverage", {"primary_file": path}, validate_path=str
+    )
+    assert preview["coverage_segments"] == [_segment(times[0], times[-1])]
+    assert preview["figure"]["data"][0]["x"] == [
+        _utc(times[0]),
+        "2000-01-01T00:00:01.1000005Z",
+        "2000-01-01T00:00:01.1000015Z",
+        "2000-01-01T00:00:01.1000025Z",
+        _utc(times[-1]),
+    ]
+
+
+def test_submicrosecond_request_cannot_round_back_into_coverage():
+    with pytest.raises(ValueError, match="microsecond"):
+        preflight_figure(
+            {
+                "timeline": {"selected_time_iso": "2000-01-01T00:00:01.1000009Z"},
+                "layers": [_layer()],
+            }
+        )
+
+
+@pytest.mark.parametrize("offset", [0, 0.000002])
+def test_adjacent_declared_time_bins_preserve_microsecond_gaps(tmp_path, offset):
+    form = {}
+    for key, start in (("primary_file", 1.1), ("adjacent_file", 1.3 + offset)):
+        path = tmp_path / f"{key}.fits"
+        _write_spectrum(path, [start, start + 0.1], [100, 101], np.ones((2, 2, 2)))
+        with fits.open(path, mode="update") as hdus:
+            hdus[1].header.update({"TIMEDEL": 0.1, "TIMEPIXR": 0.5})
+        form[key] = path
+    preview = build_native_preview("spectrogram-coverage", form, validate_path=str)
+    expected = (
+        [_segment(1.05, 1.25), _segment(1.250002, 1.450002)]
+        if offset
+        else [_segment(1.05, 1.45)]
+    )
+    assert preview["coverage_segments"] == expected
+    assert len(preview["figure"]["data"]) == len(expected)
+    layer = _layer()
+    layer["temporal_binding"]["coverage_segments"] = expected
+    result = preflight_figure(
+        {"timeline": {"selected_time_iso": _utc(1.250001)}, "layers": [layer]}
+    )
+    assert result["ready"] == (offset == 0)
+    if offset:
+        assert result["recommendation"]["selected_time_iso"] == _utc(1.25)
+
+
+def test_invalid_overlapping_column_cannot_hide_valid_exposure(tmp_path):
+    path = tmp_path / "overlap.fits"
+    data = np.ones((2, 2, 2))
+    data[:, :, 1] = np.nan
+    _write_spectrum(path, [1.1, 1.15], [100, 101], data)
+    with fits.open(path, mode="update") as hdus:
+        hdus[0].header.update({"TIMEDEL": 0.2, "TIMEPIXR": 0.5})
+    preview = build_native_preview(
+        "spectrogram-coverage",
+        {"primary_file": path, "use_log10": False},
+        validate_path=str,
+    )
+    (trace,) = preview["figure"]["data"]
+    assert trace["x"] == ["2000-01-01T00:00:01Z", _utc(1.2)]
+    assert trace["z"] == [[2], [2]]

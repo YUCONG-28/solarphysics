@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import math
+import re
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -19,8 +20,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-# Invalidate preflight revisions computed with gap-bridging coverage.
-FIGURE_TIME_MODEL_VERSION = 2
+# Invalidate revisions and native previews made before product-aware coverage.
+FIGURE_TIME_MODEL_VERSION = 3
 MAX_SEQUENCE_SAMPLES = 10_000
 SPECTROGRAM_MERGE_GAP_SECONDS = 1.0
 
@@ -72,6 +73,10 @@ def _parse_utc(value: Any, *, label: str) -> datetime:
             raise FigureTimeValidationError(f"{label} is required")
         if text.endswith(("Z", "z")):
             text = f"{text[:-1]}+00:00"
+        if re.search(r"[.,]\d{6}\d*[1-9]", text):
+            raise FigureTimeValidationError(
+                f"{label} exceeds Figure Studio's microsecond precision"
+            )
         try:
             parsed = datetime.fromisoformat(text)
         except ValueError as exc:
@@ -417,12 +422,17 @@ def _binding_ranges(binding: Mapping[str, Any]) -> list[_TimeRange] | None:
         return None
     if kind == "unknown":
         return []
+    if kind in {"fixed", "series"}:
+        # timedelta rounds to the nearest microsecond. Never recommend a point
+        # outside the configured tolerance when that rounding goes upward.
+        seconds = float(binding["tolerance_s"])
+        tolerance = timedelta(seconds=seconds)
+        if tolerance.total_seconds() > seconds:
+            tolerance -= timedelta(microseconds=1)
     if kind == "fixed":
         point = _parse_utc(binding["time_iso"], label="fixed.time_iso")
-        tolerance = timedelta(seconds=float(binding["tolerance_s"]))
         return [_TimeRange(point - tolerance, point + tolerance)]
     if kind == "series":
-        tolerance = timedelta(seconds=float(binding["tolerance_s"]))
         ranges = [
             _TimeRange(
                 _parse_utc(item["time_iso"], label="series.samples.time_iso")
@@ -545,7 +555,7 @@ def _evaluate_binding(
             samples = list(binding["samples"])
         source_time, source = _nearest_sample(samples, requested)
         delta_s = (source_time - requested).total_seconds()
-        strict = abs(delta_s) <= float(binding["tolerance_s"]) + 1e-9
+        strict = abs(delta_s) <= float(binding["tolerance_s"])
         selected_time = source_time
         selected_source: Mapping[str, Any] = source
         fallback_applied: str | None = None

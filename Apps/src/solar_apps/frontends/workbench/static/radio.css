@@ -417,8 +417,10 @@ body[data-figure-studio-open="true"] { overflow: hidden; }
   .radio-sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
   .workspace-toolbar, .radio-topbar { align-items: stretch; flex-direction: column; }
   .topbar-actions, .toolbar-actions { justify-content: space-between; }
-  .figure-studio-body { grid-template-columns: 210px minmax(300px, 1fr); }
-  .figure-inspector-pane { position: absolute; z-index: 2; top: 132px; right: 0; bottom: 0; width: min(310px, 86vw); box-shadow: -20px 0 45px rgb(0 0 0 / 35%); }
+  /* Let the toolbar wrap without the inspector covering preflight controls. */
+  .figure-studio { overflow-y: auto; grid-template-rows: auto auto minmax(30rem, 1fr); }
+  .figure-studio-body { grid-template-columns: 210px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  .figure-inspector-pane { grid-column: 1 / -1; border-top: 1px solid var(--border); }
 }
 
 @media (max-width: 620px) {
@@ -432,5 +434,5 @@ body[data-figure-studio-open="true"] { overflow: hidden; }
   .figure-studio-header { align-items: stretch; flex-direction: column; }
   .figure-studio-body { grid-template-columns: 1fr; }
   .figure-layer-pane { display: none; }
-  .figure-inspector-pane { top: 178px; }
+  .figure-header-actions { flex-wrap: wrap; }
 }

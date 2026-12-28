@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any, ClassVar
 
@@ -13,6 +12,7 @@ from .figure_media import (
     MAX_FIGURE_LAYERS,
     MAX_FIGURE_PIXELS,
 )
+from .figure_time import _parse_utc
 
 SCHEMA_VERSION = 1
 FIGURE_SCHEMA_VERSION = 1
@@ -89,18 +89,7 @@ def _validate_relative_path(value: str, *, label: str) -> str:
 
 
 def _canonical_utc_time(value: Any, *, label: str) -> str:
-    text = str(value or "").strip()
-    if not text:
-        raise ValueError(f"{label} is required")
-    if text.endswith(("Z", "z")):
-        text = f"{text[:-1]}+00:00"
-    try:
-        parsed = datetime.fromisoformat(text)
-    except ValueError as exc:
-        raise ValueError(f"{label} must be an ISO-8601 time") from exc
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return _parse_utc(value, label=label).isoformat().replace("+00:00", "Z")
 
 
 @dataclass(frozen=True)
@@ -860,6 +849,7 @@ class RadioFigurePreflight:
     source_fingerprints: dict[str, Any] = field(default_factory=dict)
     issues: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[dict[str, Any]] = field(default_factory=list)
+    figure_time_model_version: int | None = None
 
     def __post_init__(self) -> None:
         self.figure_schema_version = _require_figure_version(self.figure_schema_version)
@@ -907,6 +897,7 @@ class RadioFigurePreflight:
     def from_dict(cls, payload: dict[str, Any]) -> RadioFigurePreflight:
         value = _json_mapping(payload, label="figure preflight")
         return cls(
+            figure_time_model_version=value.get("figure_time_model_version"),
             figure_schema_version=_figure_version(value),
             workspace_id=str(value.get("workspace_id", "")),
             status=str(value.get("status", "")),
@@ -974,6 +965,7 @@ class RadioFigurePreflight:
             "status": self.status,
             "ready": self.ready,
             "preflight_revision": self.preflight_revision,
+            "figure_time_model_version": self.figure_time_model_version,
             "timeline": dict(self.timeline),
             "sample_times_iso": list(self.sample_times_iso),
             "layers": [dict(item) for item in self.layers],
