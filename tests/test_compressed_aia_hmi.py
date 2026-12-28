@@ -225,7 +225,7 @@ def test_actual_aia_normalizer_applies_storage_scaling_before_exposure(tmp_path)
 
 
 def test_overlay_pairs_by_image_clock_even_if_filename_and_record_disagree(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, capsys
 ):
     from solar_toolkit.hmi import overlay
 
@@ -242,7 +242,7 @@ def test_overlay_pairs_by_image_clock_even_if_filename_and_record_disagree(
     # The second file in name order is the first observation. Two HMI
     # records share an instant before the correct match, which is 1 ns away.
     later = frame(False, "000000", "2000-01-01T00:00:08.000000001Z")
-    early = frame(False, "000012", "2000-01-01T00:00:01.000000000")
+    early = frame(False, "000012", "2000-01-01T00:00:01.000000001")
     frame(True, "000000", "2000.01.01_00:00:35_TAI")
     frame(True, "000001", "2000.01.01_00:00:35_TAI")
     chosen = frame(True, "000012", "2000.01.01_00:00:40_TAI")
@@ -269,6 +269,10 @@ def test_overlay_pairs_by_image_clock_even_if_filename_and_record_disagree(
         dpi=30,
     )
     assert reads == [later, later, chosen]
+    assert (
+        "within 0.000000001 s (nearest difference 1.999999999 s)"
+        in capsys.readouterr().out
+    )
     assert len(paths) == 1 and "20000101T000008Z" in paths[0].name
     assert all(
         sha256(p.read_bytes()).hexdigest() == digest for p, digest in hashes.items()

@@ -224,7 +224,8 @@ def run_overlay_workflow(
         if difference_ns > limit_ns:
             print(
                 f"Skipping {aia_path.name}: no HMI match within "
-                f"{max_time_diff_seconds:g} s (nearest difference {difference_ns / 1e9:g} s)"
+                f"{limit_ns / 1e9:.9f} s "
+                f"(nearest difference {difference_ns / 1e9:.9f} s)"
             )
             processed_files += 1
             continue
