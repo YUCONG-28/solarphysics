@@ -54,3 +54,37 @@ assert Fido is not None
     )
 
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        "from solar_toolkit.hmi.overlay import run_overlay_workflow",
+        "import solar_toolkit; solar_toolkit.hmi.overlay.run_overlay_workflow",
+        "from solar_toolkit.hmi.processing import process_hmi_magnetic_field",
+    ],
+    ids=["overlay", "lazy-package", "processing"],
+)
+def test_hmi_overlay_in_fresh_process(entry, tmp_path):
+    """Exercise the first SunPy map import before other tests can initialize it."""
+    node = (
+        "tests/test_radio_time_foundations.py"
+        "::test_hmi_overlay_rejects_match_outside_si_tolerance"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            f"{entry}\nimport pytest, sys\nraise SystemExit(pytest.main(sys.argv[1:]))",
+            "-p",
+            "no:cacheprovider",
+            "--basetemp",
+            str(tmp_path / "cold"),
+            node,
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
