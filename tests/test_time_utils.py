@@ -221,3 +221,20 @@ def test_hmi_record_number_does_not_hide_tai_label(clock):
     assert extract_time_from_filename(
         f"hmi.m_45s.{clock}_TAI.2.magnetogram.fits"
     ) == dt.datetime(2020, 1, 1, 4, 48, 0)
+
+
+@pytest.mark.parametrize(
+    "label,utc",
+    [
+        ("19990101_000001_TAI", "1998-12-31T23:59:30.000000000"),
+        ("20110101_000001_TAI", "2010-12-31T23:59:27.000000000"),
+        ("20170101_000036.125_TAI", "2016-12-31T23:59:60.125000000"),
+        ("20170101_000037_TAI", "2017-01-01T00:00:00.000000000"),
+        ("20190101_000001.123456789_UTC", "2019-01-01T00:00:01.123456789"),
+    ],
+)
+def test_hmi_product_time_is_scale_aware_across_leaps(label, utc):
+    from solar_toolkit.time import extract_timestamp_from_filename
+
+    stamp = extract_timestamp_from_filename(f"hmi.m_45s.{label}.2.magnetogram.fits.gz")
+    assert stamp.utc == utc

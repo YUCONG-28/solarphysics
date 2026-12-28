@@ -251,13 +251,6 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
 
     base, end = datetime(2016, 12, 31, 23, 59, 59), datetime(2017, 1, 1)
     monkeypatch.setattr(
-        "solar_toolkit.io.discovery.get_sorted_fits_files",
-        lambda path, **kw: (
-            [("hmi", base)] if path.endswith("hmi") else [("aia1", end), ("aia2", end)]
-        ),
-    )
-    monkeypatch.setattr("solar_toolkit.hmi.overlay.scan_fits", lambda path: [])
-    monkeypatch.setattr(
         "solar_toolkit.visualization.plotting.setup_chinese_font", lambda: None
     )
     monkeypatch.setattr(
@@ -268,7 +261,6 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
     )
     # SunPy constructs real SkyCoord objects during its first map import.
     # Supply a tiny reference WCS and spy only on the workflow's FITS reads.
-    reference = tmp_path / "reference.fits"
     header = fits.Header(
         {
             "DATE-OBS": end.isoformat(),
@@ -285,13 +277,17 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
             "DSUN_OBS": 149597870700.0,
         }
     )
-    fits.writeto(reference, np.ones((5, 5)), header)
+    for name, stamp in [("aia/aia1", end), ("aia/aia2", end), ("hmi/hmi", base)]:
+        path = tmp_path / f"{name}.fits"
+        path.parent.mkdir(exist_ok=True)
+        header["DATE-OBS"] = stamp.isoformat()
+        fits.writeto(path, np.ones((5, 5)), header)
     load_map = overlay._load_fits_map
     calls = []
 
     def read_reference(path):
-        calls.append(path)
-        return load_map(reference)
+        calls.append(path.name)
+        return load_map(path)
 
     monkeypatch.setattr(overlay, "_load_fits_map", read_reference)
     assert (
@@ -305,4 +301,4 @@ def test_hmi_overlay_rejects_match_outside_si_tolerance(monkeypatch, tmp_path):
         )
         == []
     )
-    assert calls == ["aia2"]  # No science image reads occur for rejected matches.
+    assert calls == ["aia2.fits"]  # No science image reads occur for rejected matches.
