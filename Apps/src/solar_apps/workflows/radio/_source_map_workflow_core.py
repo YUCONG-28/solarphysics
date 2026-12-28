@@ -151,6 +151,7 @@ from ._source_map_selection import (  # noqa: F401
     get_sorted_fits,
 )
 from .artifacts import (
+    UnitResolution,
     apply_colorbar_tick_notation,
     colorbar_label,
     resolve_colorbar_unit,
@@ -560,7 +561,7 @@ DEFAULT_CONFIG = {
     "spectrogram_line_width": 1.6,
     "spectrogram_line_alpha": 0.95,
     "spectrogram_draw_colorbar": True,
-    "spectrogram_colorbar_label": r"log$_{10}$ intensity",
+    "spectrogram_colorbar_label": None,
     "spectrogram_colorbar_unit": None,
     "spectrogram_xtick_format": "%H:%M:%S",
     "spectrogram_major_tick_seconds": 2,
@@ -869,6 +870,7 @@ CONFIG = build_config(USER_CONFIG, DEFAULT_CONFIG)
 
 
 _SPECTROGRAM_CACHE: SpectrogramCache | None = None
+_SPECTROGRAM_CACHE_KEY: tuple | None = None
 _DRIFT_RATE_RESULTS_CACHE: dict[tuple[str, str], list[DriftRateResult]] = {}
 _DRIFT_RATE_DIAGNOSTIC_WRITTEN_KEYS = set()
 
@@ -1182,26 +1184,32 @@ def _prepare_spectrogram_colorbar_label(cfg: dict):
     prepared = cfg.get("_spectrogram_unit_resolution")
     if isinstance(prepared, dict):
         return prepared
-    headers = []
-    for path in _normalize_spectrogram_paths(cfg):
-        try:
-            with fits.open(path, memmap=True) as hdul:
-                headers.append(hdul[0].header.copy())
-        except Exception as exc:
-            warnings.warn(
-                f"Could not inspect spectrogram BUNIT from {path}: {exc}",
-                stacklevel=2,
-            )
-            headers.append(None)
-    resolution = resolve_colorbar_unit(headers, cfg.get("spectrogram_colorbar_unit"))
-    requested_pol = str(cfg.get("spectrogram_polarization", "sum") or "sum").lower()
-    use_log = bool(cfg.get("spectrogram_use_log10", True)) and requested_pol not in {
-        "ratio",
-        "polarization_ratio",
-    }
-    cfg["spectrogram_colorbar_label"] = colorbar_label(
-        resolution, transform="log10" if use_log else "linear"
-    )
+    requested_pol = str(cfg.get("spectrogram_polarization", "sum")).strip().lower()
+    if requested_pol in {"ratio", "polarization_ratio"}:
+        # The common BUNIT cancels in (RR - LL) / (RR + LL).
+        resolution = UnitResolution("1", "polarization_ratio")
+        default_label = "polarization ratio"
+    else:
+        headers = []
+        for path in _normalize_spectrogram_paths(cfg):
+            try:
+                with fits.open(path, memmap=True) as hdul:
+                    headers.append(hdul[0].header.copy())
+            except Exception as exc:
+                warnings.warn(
+                    f"Could not inspect spectrogram BUNIT from {path}: {exc}",
+                    stacklevel=2,
+                )
+                headers.append(None)
+        resolution = resolve_colorbar_unit(
+            headers, cfg.get("spectrogram_colorbar_unit")
+        )
+        use_log = bool(cfg.get("spectrogram_use_log10", True))
+        default_label = colorbar_label(
+            resolution, transform="log10" if use_log else "linear"
+        )
+    if not cfg.get("spectrogram_colorbar_label"):
+        cfg["spectrogram_colorbar_label"] = default_label
     cfg["_spectrogram_unit_resolution"] = resolution.to_dict()
     cfg["_spectrogram_unit_warnings"] = list(resolution.warnings)
     for message in resolution.warnings:
@@ -1210,12 +1218,24 @@ def _prepare_spectrogram_colorbar_label(cfg: dict):
 
 
 def get_spectrogram_cache(cfg: dict) -> SpectrogramCache | None:
-    global _SPECTROGRAM_CACHE
+    """Reuse a preloaded spectrum only for the same product and UTC window."""
+    global _SPECTROGRAM_CACHE, _SPECTROGRAM_CACHE_KEY
     if not _spectrogram_panel_enabled(cfg):
         return None
-    if _SPECTROGRAM_CACHE is None:
-        _prepare_spectrogram_colorbar_label(cfg)
-        _SPECTROGRAM_CACHE = build_spectrogram_cache(cfg)
+    radio_range = cfg.get("_spectrogram_radio_time_range")
+    key = (
+        _canonical_radio_spectrogram._spectrogram_cache_key(cfg, radio_range),
+        cfg.get("spectrogram_colorbar_unit"),
+    )
+    if _SPECTROGRAM_CACHE is None or _SPECTROGRAM_CACHE_KEY != key:
+        # A generated label for one product must not become a user override
+        # when the same configuration is reused with another polarization.
+        prepared = dict(cfg)
+        _prepare_spectrogram_colorbar_label(prepared)
+        _SPECTROGRAM_CACHE = build_spectrogram_cache(prepared, radio_range)
+        # Batch sidecars inherit unit warnings from the preloaded request.
+        cfg["_spectrogram_unit_warnings"] = prepared["_spectrogram_unit_warnings"]
+        _SPECTROGRAM_CACHE_KEY = key
     return _SPECTROGRAM_CACHE
 
 
@@ -1309,70 +1329,16 @@ def overlay_spectrogram_panel(ax, cfg: dict, current_time: datetime.datetime | N
         ax.axis("off")
         ax.text(0.5, 0.5, "Spectrogram unavailable", ha="center", va="center")
         return None
-    x_start, x_end = cache.display_time_nums
-    display_data, extent, f_min, f_max = _spectrogram_display_data_extent(cache)
-    im = ax.imshow(
-        display_data,
-        extent=extent,
-        origin="lower",
-        aspect="auto",
-        cmap=cache.cmap,
-        vmin=cache.vmin,
-        vmax=cache.vmax,
+    # The application owns interactive drift selection. The library owns
+    # sample support, physical axes and the current-frame cursor.
+    im = _canonical_radio_spectrogram.overlay_spectrogram_panel(
+        ax, dict(cfg, enable_drift_rate_overlay=False), current_time, cache=cache
     )
     if cfg.get("enable_drift_rate_overlay", False):
         drift_results = get_or_load_drift_rate_results(cache, cfg)
         overlay_drift_rate_results(ax, drift_results, cfg)
         if cfg.get("save_drift_rate_diagnostics", False):
             save_drift_rate_diagnostics_once(drift_results, cfg, cache.source_file)
-    if current_time is not None:
-        current_num = mdates.date2num(current_time)
-        in_range = x_start <= current_num <= x_end
-        if in_range or not cfg.get("spectrogram_clip_current_time_line", True):
-            ax.axvline(
-                current_num,
-                color=cfg.get("spectrogram_line_color", "white"),
-                linestyle=cfg.get("spectrogram_line_style", "--"),
-                linewidth=cfg.get("spectrogram_line_width", 1.6),
-                alpha=cfg.get("spectrogram_line_alpha", 0.95),
-                zorder=7,
-            )
-        elif cfg.get("spectrogram_show_out_of_range_time_note", True):
-            ax.text(
-                0.02,
-                0.94,
-                "Current frame time outside displayed spectrum range",
-                transform=ax.transAxes,
-                fontsize=max(cfg.get("annotation_fontsize", 20) - 10, 8),
-                color=cfg.get("tick_color", "black"),
-                va="top",
-                bbox=dict(facecolor="white", alpha=0.45, edgecolor="none"),
-            )
-    ax.set_title(cache.title, fontsize=max(cfg.get("title_fontsize", 24) - 8, 9), pad=4)
-    ax.set_ylabel(
-        "Frequency (MHz)", fontsize=max(cfg.get("label_fontsize", 28) - 12, 9)
-    )
-    ax.set_xlabel("Time (UT)", fontsize=max(cfg.get("label_fontsize", 28) - 12, 9))
-    ax.xaxis_date()
-    span_seconds = float((x_end - x_start) * 86400.0)
-    if np.isfinite(span_seconds) and span_seconds > 0:
-        ax.xaxis.set_major_locator(_spectrogram_time_locator(cfg, span_seconds))
-    ax.xaxis.set_major_formatter(
-        mdates.DateFormatter(cfg.get("spectrogram_xtick_format", "%H:%M:%S"))
-    )
-    ax.tick_params(
-        labelsize=max(cfg.get("tick_fontsize", 22) - 10, 8),
-        colors=cfg.get("tick_color", "black"),
-    )
-    ax.grid(True, linestyle=":", alpha=0.25)
-    ax.set_xlim(x_start, x_end)
-    ax.set_ylim(f_min, f_max)
-    if cfg.get("spectrogram_draw_colorbar", True):
-        cbar = ax.figure.colorbar(im, ax=ax, pad=0.01, fraction=0.025)
-        cbar.set_label(
-            cache.cbar_label, fontsize=max(cfg.get("tick_fontsize", 22) - 11, 8)
-        )
-        cbar.ax.tick_params(labelsize=max(cfg.get("tick_fontsize", 22) - 12, 8))
     return im
 
 
@@ -4751,9 +4717,9 @@ def _run_source_map_config(config: dict, *, argv=None):
             cfg=cfg,
         )
         global _SPECTROGRAM_CACHE
-        _prepare_spectrogram_colorbar_label(cfg)
-        _SPECTROGRAM_CACHE = build_spectrogram_cache(cfg, derived_range)
-        if _SPECTROGRAM_CACHE is None:
+        _SPECTROGRAM_CACHE = None
+        cfg["_spectrogram_radio_time_range"] = derived_range
+        if get_spectrogram_cache(cfg) is None:
             cfg["enable_spectrogram_panel"] = False
             print(
                 "[Warning] Spectrogram panel disabled because cache initialization failed."

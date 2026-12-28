@@ -19,7 +19,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-FIGURE_TIME_MODEL_VERSION = 1
+# Invalidate preflight revisions computed with gap-bridging coverage.
+FIGURE_TIME_MODEL_VERSION = 2
 MAX_SEQUENCE_SAMPLES = 10_000
 SPECTROGRAM_MERGE_GAP_SECONDS = 1.0
 
@@ -243,7 +244,11 @@ def _ranges_to_json(ranges: Sequence[_TimeRange]) -> list[dict[str, str]]:
 def merge_coverage_segments(
     segments: Sequence[Any], *, maximum_gap_s: float = SPECTROGRAM_MERGE_GAP_SECONDS
 ) -> list[dict[str, str]]:
-    """Merge overlapping/adjacent real coverage, including gaps up to one second."""
+    """Group UTC intervals for display, bridging up to one second by default.
+
+    Use zero seconds for observed coverage. The returned intervals are new
+    mappings and do not modify the input segments.
+    """
 
     if not isinstance(segments, Sequence) or isinstance(segments, (str, bytes)):
         raise FigureTimeValidationError("coverage_segments must be a JSON array")
@@ -388,7 +393,9 @@ def normalize_temporal_binding(
         raise FigureTimeValidationError(
             "spectrogram merge_gap_s cannot exceed 1 second"
         )
-    segments = merge_coverage_segments(raw_segments, maximum_gap_s=merge_gap_s)
+    # A display can group nearby files, but every positive gap is unobserved.
+    # Matching, recommendations and export provenance all consume this union.
+    segments = merge_coverage_segments(raw_segments, maximum_gap_s=0.0)
     if not segments:
         raise FigureTimeValidationError(
             "spectrogram.coverage_segments must not be empty"

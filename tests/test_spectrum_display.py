@@ -84,3 +84,56 @@ def test_relative_estimation_uses_original_gap_duration():
     assert np.isnan(result[0, 1])
     assert meta["estimated_cells"] == 0
     assert "original UTC retained" in meta["interpolation"]
+
+
+@pytest.mark.parametrize("percentile, expected_background", [(0, 1.0), (50, 1.5)])
+def test_relative_db_excludes_masked_samples(percentile, expected_background):
+    data = np.ma.array([[1, 10000, 2]], mask=[[False, True, False]])
+    original = data.copy()
+    times = np.arange(3, dtype=float)
+    result, meta = relative_background_db(data, times, background_percentile=percentile)
+
+    expected = 10 * np.log10(np.array([[1.0, np.nan, 2.0]]) / expected_background)
+    np.testing.assert_allclose(result, expected, rtol=1e-14)
+    assert result.dtype == np.float64
+    assert meta["background_linear"] == [expected_background]
+    assert meta["remaining_missing_cells"] == 1
+    assert meta["estimated_cells"] == 0
+    np.testing.assert_array_equal(data.data, original.data)
+    np.testing.assert_array_equal(data.mask, original.mask)
+    np.testing.assert_array_equal(times, np.arange(3))
+
+
+def test_relative_db_all_masked_and_nonfinite_channels_stay_missing():
+    from astropy.nddata import NDData
+
+    data = NDData(
+        [[1, 2, 3], [np.nan, np.inf, -np.inf]],
+        mask=[[True, True, True], [False, False, False]],
+    )
+    result, meta = relative_background_db(data, [0, 1, 2], max_gap_seconds=2)
+    assert np.isnan(result).all()
+    assert np.isnan(meta["background_linear"]).all()
+    assert meta["remaining_missing_cells"] == 6
+    assert meta["estimated_time_indices"] == []
+
+
+def test_relative_db_estimation_respects_explicit_masks_and_original_times():
+    data = np.ma.array(
+        [[1.0, 10000.0, 3.0, np.nan, 7.0, np.nan, 9.0]],
+        mask=[[False, True, False, False, False, False, False]],
+    )
+    original = data.copy()
+    times = [0.0, 0.1, 0.2, 0.25, 0.4, 0.5, 1.0]
+    result, meta = relative_background_db(
+        data, times, max_gap_seconds=0.2, background_percentile=50
+    )
+    # The short unmasked gap is one quarter of the way from 3 to 7.
+    expected = np.array([[1.0, np.nan, 3.0, 4.0, 7.0, np.nan, 9.0]])
+    np.testing.assert_allclose(result, 10 * np.log10(expected / 5), rtol=1e-14)
+    assert meta["background_linear"] == [5.0]
+    assert meta["estimated_time_indices"] == [3]
+    assert meta["estimated_cells"] == 1
+    assert meta["remaining_missing_cells"] == 2
+    np.testing.assert_array_equal(data.data, original.data)
+    np.testing.assert_array_equal(data.mask, original.mask)

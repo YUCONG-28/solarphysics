@@ -12,6 +12,8 @@ from pathlib import Path
 import numpy as np
 from astropy.time import Time
 
+from solar_toolkit._utils.numeric import numeric_data
+
 from .cso import cso_base_datetime
 from .cso_extract import _raw_hdus, _source_read_paths
 
@@ -288,23 +290,27 @@ def _read_cso_comparison(
 
 
 def normalize_spectrum_db(spectrum_sfu, percentile=20.0, upper_percentile=99.5):
-    """Per-frequency positive finite P20 background; retain missing data."""
-    spectrum = np.asarray(spectrum_sfu, dtype=float)
-    if (
-        spectrum.ndim != 2
-        or not 0 <= percentile <= 100
-        or not 0 <= upper_percentile <= 100
-    ):
+    """Return relative dB and per-frequency background metadata for R+L in SFU.
+
+    Only finite, positive, unmasked values contribute to the row percentile
+    (default P20) and display limits. Missing cells remain NaN. The original
+    frequency-by-time data and masks are unchanged. Invalid dimensions or
+    percentiles outside [0, 100] raise ValueError.
+    """
+    # numeric_data owns its float64 copy, so conversion can reuse that buffer.
+    db = numeric_data(spectrum_sfu)
+    if db.ndim != 2 or not 0 <= percentile <= 100 or not 0 <= upper_percentile <= 100:
         raise ValueError("Expected a 2-D spectrum and valid percentiles")
-    background = np.full(spectrum.shape[0], np.nan)
-    db = np.full_like(spectrum, np.nan)
-    for i, row in enumerate(spectrum):
-        good = np.isfinite(row) & (row > 0)
-        if not good.any():
+    background = np.full(db.shape[0], np.nan)
+    db[db <= 0] = np.nan
+    for i, row in enumerate(db):
+        good = np.isfinite(row)
+        valid = row[good]
+        if not valid.size:
             continue
-        background[i] = np.percentile(row[good], percentile)
+        background[i] = np.percentile(valid, percentile)
         # Log subtraction avoids overflowing an intermediate intensity ratio.
-        db[i, good] = 10 * (np.log10(row[good]) - np.log10(background[i]))
+        row[good] = 10 * (np.log10(valid) - np.log10(background[i]))
     valid_values = db[np.isfinite(db)]
     vmax = (
         float(np.percentile(valid_values, upper_percentile))

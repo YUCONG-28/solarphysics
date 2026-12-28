@@ -19,6 +19,7 @@ import matplotlib.dates as mdates
 import numpy as np
 
 from ..time import seconds_to_ns
+from ._spectrogram_grid import observed_cell
 from .io import DRIFT_RATE_DIAGNOSTIC_FIELDS, _sample_float, parse_timestamp_value
 from .io import drift_output_path as _drift_output_path
 from .spectrogram import _date_num_to_datetime
@@ -91,7 +92,8 @@ _UNSET_DRIFT_TIME = object()
 
 
 def _datetime_iso_ms(value: datetime.datetime) -> str:
-    return value.replace(tzinfo=None).isoformat(timespec="milliseconds")
+    precision = "microseconds" if value.microsecond % 1000 else "milliseconds"
+    return value.replace(tzinfo=None).isoformat(timespec=precision)
 
 
 def _drift_line_time(line: dict, key: str):
@@ -248,6 +250,9 @@ def _spectrogram_coord_from_pixel(
     )
     f_max, f_min = float(metadata["f_max_mhz"]), float(metadata["f_min_mhz"])
     frequency = f_max - y_fraction * (f_max - f_min)
+    if "sample_grid" in metadata:
+        return observed_cell(metadata["sample_grid"], x_number, frequency)
+    # Only older preview JSON lacks sample centers and a validity map.
     return {
         "time_num": x_number,
         "time_iso": _datetime_iso_ms(_date_num_to_datetime(x_number)),
@@ -257,8 +262,10 @@ def _spectrogram_coord_from_pixel(
 
 def assert_spectrogram_mapping_not_flipped(metadata: dict) -> None:
     bbox = metadata["axes_bbox_px"]
-    top = _spectrogram_coord_from_pixel(metadata, bbox["left"], bbox["top"])
-    bottom = _spectrogram_coord_from_pixel(metadata, bbox["left"], bbox["bottom"])
+    # Check the axis transform even when the displayed corners are empty.
+    axes = {key: value for key, value in metadata.items() if key != "sample_grid"}
+    top = _spectrogram_coord_from_pixel(axes, bbox["left"], bbox["top"])
+    bottom = _spectrogram_coord_from_pixel(axes, bbox["left"], bbox["bottom"])
     if top["frequency_mhz"] <= bottom["frequency_mhz"]:
         raise AssertionError("Spectrogram selector mapping is flipped")
 

@@ -31,6 +31,21 @@
     return iso ? iso.replace(/Z$/, "").slice(0, 23) : "";
   }
 
+  function coverageMicroseconds(value) {
+    // JS Date retains milliseconds only. Keep the remaining digits of the
+    // server's UTC timestamp when deciding which side of a boundary to draw.
+    const fraction = String(value).match(/\.(\d+)/)?.[1] || "";
+    const subMillisecond = Number(fraction.padEnd(6, "0").slice(3, 6));
+    return Date.parse(isoValue(value)) * 1000 + subMillisecond;
+  }
+
+  function timelineInput(id, previous) {
+    // An unchanged datetime-local control must not round a recommended time
+    // back into the gap on the next preflight.
+    const entered = isoValue(byId(id).value);
+    return entered && entered === isoValue(previous) ? previous : entered;
+  }
+
   function sourceKey(source) {
     if (!source) return "missing";
     if (source.type === "artifact") return `artifact:${source.run_id}:${source.artifact_id}`;
@@ -289,9 +304,9 @@
       state.draft.mode = byId("figureMode").value === "single" ? "single" : "mosaic";
       const timeline = state.draft.timeline;
       timeline.mode = byId("figureTimelineMode").value === "sequence" ? "sequence" : "still";
-      timeline.selected_time_iso = isoValue(byId("figureSelectedTime").value);
-      timeline.start_time_iso = isoValue(byId("figureStartTime").value);
-      timeline.end_time_iso = isoValue(byId("figureEndTime").value);
+      timeline.selected_time_iso = timelineInput("figureSelectedTime", timeline.selected_time_iso);
+      timeline.start_time_iso = timelineInput("figureStartTime", timeline.start_time_iso);
+      timeline.end_time_iso = timelineInput("figureEndTime", timeline.end_time_iso);
       timeline.sample_interval_s = Math.max(0.001, Number(byId("figureSampleInterval").value) || 1);
       timeline.playback_fps = clamp(Number(byId("figurePlaybackFps").value) || 10, 0.2, 60);
       timeline.format = byId("figureAnimationFormat").value === "webm" ? "webm" : "mp4";
@@ -504,10 +519,10 @@
     function drawSpectrogramCursor(context, layer, geometry, timeIso) {
       if (temporalKind(layer.temporal_binding) !== "spectrogram" || !timeIso) return;
       const segments = layer.temporal_binding.coverage_segments || [];
-      const current = new Date(timeIso).getTime();
+      const current = coverageMicroseconds(timeIso);
       const segment = segments.find((item) => {
-        const start = new Date(item.start_time_iso).getTime();
-        const end = new Date(item.end_time_iso).getTime();
+        const start = coverageMicroseconds(item.start_time_iso);
+        const end = coverageMicroseconds(item.end_time_iso);
         return current >= start && current <= end;
       });
       if (!segment) {
@@ -526,8 +541,8 @@
       const mapping = layer.metadata?.axis_mapping || {};
       const fullStart = mapping.start_time_iso || layer.metadata?.x_start_iso || segments[0]?.start_time_iso;
       const fullEnd = mapping.end_time_iso || layer.metadata?.x_end_iso || segments.at(-1)?.end_time_iso;
-      const start = new Date(fullStart).getTime();
-      const end = new Date(fullEnd).getTime();
+      const start = coverageMicroseconds(fullStart);
+      const end = coverageMicroseconds(fullEnd);
       const ratio = end > start ? (current - start) / (end - start) : 0;
       const plotX = Number(mapping.x ?? mapping.left ?? 0);
       const plotWidth = Number(mapping.width ?? ((mapping.x1 ?? 1) - plotX));
@@ -731,8 +746,8 @@
       }
       if (binding?.kind === "spectrogram") {
         const segments = binding.coverage_segments || [];
-        start = isoValue(segments[0]?.start_time_iso);
-        end = isoValue(segments.at(-1)?.end_time_iso);
+        start = segments[0]?.start_time_iso;
+        end = segments.at(-1)?.end_time_iso;
       }
       if (!start) return;
       state.draft.timeline.selected_time_iso = start;

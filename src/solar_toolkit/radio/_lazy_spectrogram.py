@@ -21,27 +21,19 @@ from solar_toolkit.io import materialize_fits, resolve_fits_path
 from solar_toolkit.time import elapsed_seconds
 
 from .cso import cso_base_datetime
+from .io import index_range_from_values
 
 
-def _find_range(arr: np.ndarray, lo: float, hi: float):
-    """Fast range index lookup using searchsorted with boundary protection."""
-    if lo > hi:
-        lo, hi = hi, lo
+def _find_range(arr: np.ndarray, lo: float, hi: float) -> tuple[int, int]:
+    """Select observed indices inclusively, without snapping to a distant edge."""
     if len(arr) == 0:
         raise ValueError("Cannot search an empty axis")
-
-    if len(arr) > 1 and arr[0] > arr[-1]:
-        arr_rev = arr[::-1]
-        r0 = int(np.clip(np.searchsorted(arr_rev, lo, side="left"), 0, len(arr) - 1))
-        r1 = int(
-            np.clip(np.searchsorted(arr_rev, hi, side="right") - 1, 0, len(arr) - 1)
+    selection = index_range_from_values(arr, lo, hi)
+    if selection is None:
+        raise ValueError(
+            f"Requested interval has no observed samples between {lo} and {hi}"
         )
-        i0 = len(arr) - 1 - r1
-        i1 = len(arr) - 1 - r0
-    else:
-        i0 = int(np.clip(np.searchsorted(arr, lo, side="left"), 0, len(arr) - 1))
-        i1 = int(np.clip(np.searchsorted(arr, hi, side="right") - 1, 0, len(arr) - 1))
-    return i0, max(i0, i1)
+    return selection
 
 
 class LazySpectrogram:
@@ -105,6 +97,9 @@ class LazySpectrogram:
         """
         Read from memmap in chunks and immediately apply block-mean downsampling.
         Peak memory usage is approximately chunk_mem_mb.
+
+        UTC time and MHz intervals must each include at least one observed
+        sample; otherwise raise ValueError. Source data are not modified.
 
         Process:
           1. Calculate indices and align to bin multiples

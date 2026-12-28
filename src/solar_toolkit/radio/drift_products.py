@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from ._image_naming import build_radio_image_filename, chronological_rows
+from ._spectrogram_grid import SpectrumGrid, _sample_iso
 from .io import (
     DRIFT_RATE_DIAGNOSTIC_FIELDS,
     ensure_output_dir,
@@ -68,7 +69,14 @@ def save_drift_selection_artifacts(
     source_file=None,
     config=None,
 ):
-    """Save reproducible drift-selection previews, tables, metadata, and cutouts."""
+    """Save drift previews, a selection CSV, metadata JSON and optional cutouts.
+
+    Pass a frequency-by-time matrix, UTC timestamps or Matplotlib date
+    numbers, and an ascending or descending MHz axis. All images use the
+    same measured grid. Masks and nonfinite samples stay unavailable in
+    the saved cell map. Return the artifact paths and status without
+    modifying inputs. Invalid shapes or coordinates raise ValueError.
+    """
     cfg = dict(DEFAULT_DRIFT_PRODUCT_CONFIG)
     cfg.update(dict(config or {}))
     if not cfg.get("enable", True):
@@ -180,42 +188,19 @@ def save_drift_selection_artifacts(
 
 
 def _prepare_display(spectrogram_data, time_axis, frequency_axis_mhz):
-    data = np.asarray(spectrogram_data, dtype=float)
-    time_nums = _time_axis_to_mpl_nums(time_axis)
-    freq = np.asarray(frequency_axis_mhz, dtype=float).ravel()
-
+    data = np.asanyarray(spectrogram_data)
+    time_nums, time_values = _display_times(time_axis)
     if data.ndim != 2:
         raise ValueError("spectrogram_data must be a 2D array")
     if data.shape[1] != len(time_nums) and data.shape[0] == len(time_nums):
         data = data.T
-    if data.shape[0] != len(freq) or data.shape[1] != len(time_nums):
-        raise ValueError(
-            "spectrogram_data shape must match frequency_axis_mhz x time_axis"
-        )
-
-    order = "ascending" if len(freq) < 2 or freq[0] <= freq[-1] else "descending"
-    display_data = data
-    display_freq = freq
-    if order == "descending":
-        display_data = data[::-1, :]
-        display_freq = freq[::-1]
-
-    finite_t = time_nums[np.isfinite(time_nums)]
-    finite_f = display_freq[np.isfinite(display_freq)]
-    if finite_t.size == 0 or finite_f.size == 0:
-        raise ValueError("time_axis and frequency_axis_mhz must contain finite values")
-
+    grid = SpectrumGrid(data, time_nums, frequency_axis_mhz)
+    freq = np.ravel(frequency_axis_mhz)
     return {
-        "data": display_data,
-        "time_nums": time_nums,
-        "frequency_mhz": display_freq,
-        "freq_axis_order": order,
-        "extent": [
-            float(np.nanmin(finite_t)),
-            float(np.nanmax(finite_t)),
-            float(np.nanmin(finite_f)),
-            float(np.nanmax(finite_f)),
-        ],
+        "grid": grid,
+        "time_values": time_values,
+        "freq_axis_order": "ascending" if freq[0] <= freq[-1] else "descending",
+        "extent": grid.extent,
     }
 
 
@@ -224,11 +209,8 @@ def _plot_spectrogram(display, path, cfg, annotated_rows=None, title=""):
     fig, ax = plt.subplots(
         figsize=cfg.get("figsize", (10, 6)), dpi=int(cfg.get("dpi", 200))
     )
-    im = ax.imshow(
-        display["data"],
-        extent=display["extent"],
-        origin="lower",
-        aspect="auto",
+    im = display["grid"].draw(
+        ax,
         cmap=cfg.get("cmap", "viridis"),
         vmin=cfg.get("vmin"),
         vmax=cfg.get("vmax"),
@@ -246,7 +228,7 @@ def _plot_spectrogram(display, path, cfg, annotated_rows=None, title=""):
     fig.autofmt_xdate()
     fig.tight_layout()
     fig.canvas.draw()
-    width_px, height_px = fig.canvas.get_width_height()
+    width_px, height_px = fig.canvas.get_width_height(physical=True)
     bbox = ax.get_window_extent()
     metadata = {
         "fig_width_px": int(width_px),
@@ -343,11 +325,8 @@ def _save_cutouts(
         fig, ax = plt.subplots(
             figsize=cfg.get("cutout_figsize", (5, 3.5)), dpi=int(cfg.get("dpi", 200))
         )
-        ax.imshow(
-            display["data"],
-            extent=display["extent"],
-            origin="lower",
-            aspect="auto",
+        display["grid"].draw(
+            ax,
             cmap=cfg.get("cmap", "viridis"),
             vmin=cfg.get("vmin"),
             vmax=cfg.get("vmax"),
@@ -386,6 +365,9 @@ def _metadata_payload(
     return {
         "source_file": str(source_file or ""),
         "png_path": str(png_path),
+        "x_start_num": x_start,
+        "x_end_num": x_end,
+        "sample_grid": display["grid"].metadata(display["time_values"]),
         "x_start_iso": _num_to_iso(x_start),
         "x_end_iso": _num_to_iso(x_end),
         "f_min_mhz": f_min,
@@ -434,14 +416,12 @@ def _selection_to_dict(item, idx):
     else:
         raw = dict(item or {})
     label = _text_or_empty(raw.get("label")) or f"drift_{idx:03d}"
-    t_start = parse_datetime_value(raw.get("t_start"))
-    t_end = parse_datetime_value(raw.get("t_end"))
+    start_stamp = parse_timestamp_value(raw.get("t_start"))
+    end_stamp = parse_timestamp_value(raw.get("t_end"))
     f_start = _float_or_nan(raw.get("f_start_mhz"))
     f_end = _float_or_nan(raw.get("f_end_mhz"))
     duration = _float_or_nan(raw.get("duration_s"))
-    if not np.isfinite(duration) and t_start is not None and t_end is not None:
-        start_stamp = parse_timestamp_value(raw.get("t_start"))
-        end_stamp = parse_timestamp_value(raw.get("t_end"))
+    if not np.isfinite(duration) and start_stamp and end_stamp:
         duration = (end_stamp.tai_ns - start_stamp.tai_ns) / 1_000_000_000
     bandwidth = _float_or_nan(raw.get("bandwidth_mhz"))
     if not np.isfinite(bandwidth) and np.isfinite(f_start) and np.isfinite(f_end):
@@ -463,8 +443,8 @@ def _selection_to_dict(item, idx):
         "mode": _text_or_empty(raw.get("mode"))
         or _text_or_empty(raw.get("selection_mode"))
         or "manual",
-        "t_start": _datetime_iso(t_start),
-        "t_end": _datetime_iso(t_end),
+        "t_start": _sample_iso(start_stamp) if start_stamp else "",
+        "t_end": _sample_iso(end_stamp) if end_stamp else "",
         "f_start_mhz": f_start,
         "f_end_mhz": f_end,
         "duration_s": duration,
@@ -477,36 +457,28 @@ def _selection_to_dict(item, idx):
     }
 
 
-def _time_axis_to_mpl_nums(time_axis):
-    values = []
-    if time_axis is None:
-        iterable = []
-    else:
-        iterable = list(time_axis)
-    for value in iterable:
+def _display_times(time_axis):
+    """Keep original stamps for export alongside the plotting coordinates."""
+    numbers, stamps = [], []
+    for value in time_axis if time_axis is not None else ():
         if isinstance(value, (int, float, np.integer, np.floating)):
-            values.append(float(value))
-            continue
-        parsed = parse_datetime_value(value)
-        if parsed is None and hasattr(value, "to_pydatetime"):
-            parsed = value.to_pydatetime().replace(tzinfo=None)
-        if parsed is None:
-            values.append(np.nan)
+            if not np.isfinite(value):
+                raise ValueError("Nonfinite Matplotlib date number")
+            numbers.append(float(value))
+            stamps.append(mdates.num2date(value, tz=timezone.utc))
         else:
-            values.append(mdates.date2num(parsed))
-    return np.asarray(values, dtype=float)
+            stamp = parse_timestamp_value(value)
+            if stamp is None:
+                raise ValueError(f"Invalid spectrogram timestamp: {value!r}")
+            numbers.append(mdates.date2num(stamp.to_datetime()))
+            stamps.append(stamp)
+    return np.asarray(numbers), stamps
 
 
 def _datetime_to_num(value):
     if value is None:
         return np.nan
     return float(mdates.date2num(value))
-
-
-def _datetime_iso(value):
-    if value is None:
-        return ""
-    return value.isoformat(timespec="milliseconds")
 
 
 def _num_to_iso(value):
