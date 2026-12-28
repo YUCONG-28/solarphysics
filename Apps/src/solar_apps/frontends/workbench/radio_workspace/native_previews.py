@@ -541,7 +541,9 @@ def _spectrogram_preview_coverage(cache, file_metadata):
     # column, even when a plot cell would extend into that gap.
     centers = np.flatnonzero(valid & ~declared)
     if centers.size:
-        times = np.asarray(cache.time_nums)[centers]
+        # Compare in the same microsecond UTC view as Studio's interval
+        # endpoints. Native plot positions may lie a fraction of a us later.
+        times = mdates.date2num(cache.time_datetimes)[centers]
         runs = merge_coverage_segments(
             [
                 run
@@ -694,6 +696,7 @@ def _build_spectrogram_coverage_preview(
     x_end_iso = coverage_segments[-1]["end_time_iso"]
     traces: list[dict[str, Any]] = []
     time_values = np.asarray(cache.time_nums)
+    coverage_times = mdates.date2num(cache.time_datetimes)
     colorscale = cmap.capitalize() if cmap != "cividis" else "Cividis"
     for segment_index, segment in enumerate(coverage_segments):
         start, end = mdates.date2num(
@@ -703,7 +706,8 @@ def _build_spectrogram_coverage_preview(
             ]
         )
         indices = np.arange(
-            time_values.searchsorted(start), time_values.searchsorted(end, side="right")
+            coverage_times.searchsorted(start),
+            coverage_times.searchsorted(end, side="right"),
         )
         # An invalid column inside another column's declared exposure must
         # not replace part of the valid measurement with a blank plot cell.

@@ -204,6 +204,70 @@ def test_cropped_cso_retains_time_and_frequency_breaks(tmp_path):
     np.testing.assert_array_equal(fy, [[111.5, 112.5], [100.5, 101.5]])
 
 
+@pytest.mark.parametrize("end_us, count", [(500000, 5), (400003, 4)])
+def test_fractional_last_sample_respects_requested_window(end_us, count):
+    start = datetime(2000, 1, 1)
+    end = start + timedelta(microseconds=end_us)
+    cfg = cso.PlotConfig(t_start=start, t_end=end, rebin_t_target=1)
+    times = np.arange(5) * 0.1000008  # Last sample is 0.2 us after 0.400003.
+    spec = cso.LazySpectrogram(
+        np.arange(10).reshape(2, 5),
+        times,
+        np.array([100, 101]),
+        "RR",
+        start.isoformat(),
+        "SFU",
+        start,
+    )
+    data, selected, _, bounds, _ = cso._read_polarization_segments_rebinned(
+        [spec], cfg, start, end, 1, 1, start, "RR"
+    )
+    np.testing.assert_array_equal(selected, times[:count])
+    np.testing.assert_array_equal(data[0], np.arange(count))
+    assert bounds.shape == (count, 2)
+    assert cso.calc_bin_sizes_for_specs([spec], cfg, start, end) == (count, 1)
+    assert cso._estimate_raw_selection_mb([spec], cfg, start, end) == count * 8 / 2**20
+
+
+@pytest.mark.parametrize("exposure, gaps", [(None, 0), (0.099995, 2)])
+def test_fractional_cadence_only_draws_real_exposure_gaps(exposure, gaps):
+    start = datetime(2000, 1, 1)
+    times = np.arange(3) * 0.1000005
+    bounds = None
+    if exposure is not None:
+        bounds = times[:, None] + np.array([-0.5, 0.5]) * exposure
+    spectra = [
+        cso.LazySpectrogram(
+            np.ones((2, 3)),
+            times,
+            np.array([100, 101]),
+            polar,
+            start.isoformat(),
+            "SFU",
+            start,
+            sample_bounds_seconds=bounds,
+        )
+        for polar in ("RR", "LL")
+    ]
+    cfg = cso.PlotConfig(
+        t_start=start,
+        t_end=start + timedelta(seconds=0.3),
+        max_workers=1,
+        enable_drift_rate_overlay=False,
+        highlight_freqs=None,
+        close_after_save=False,
+    )
+    cso.process_and_plot(cfg, spectra)
+    fig = plt.gcf()
+    try:
+        for ax in fig.axes[:2]:
+            cells = ax.collections[0].get_array().reshape(2, -1)
+            assert cells.shape == (2, 3 + gaps)
+            assert np.ma.getmaskarray(cells).all(axis=0).sum() == gaps
+    finally:
+        plt.close(fig)
+
+
 @pytest.mark.parametrize("module", ["library", "selector", "source_map", "cso"])
 def test_changed_drift_file_or_window_does_not_reuse_previous_results(tmp_path, module):
     from solar_toolkit.radio import drift_rate

@@ -55,6 +55,7 @@ from solar_toolkit.radio._lazy_spectrogram import (  # noqa: E402
 )
 from solar_toolkit.radio._spectrogram_grid import (  # noqa: E402
     SpectrumGrid,
+    plot_time_axis,
     selected_bounds,
 )
 from solar_toolkit.radio._time import shift_datetime, table_timestamp  # noqa: E402
@@ -454,6 +455,16 @@ def _validate_contiguous_time_coverage(
     )
 
 
+def _requested_time_indices(spec, t_start, t_end):
+    # Clipping the request to a file's datetime view can truncate its last
+    # sample by a fraction of a microsecond. Select on native offsets instead.
+    return _find_range(
+        spec.time,
+        elapsed_seconds(spec.dt_base, t_start),
+        elapsed_seconds(spec.dt_base, t_end),
+    )
+
+
 def _estimate_raw_selection_mb(
     specs: list,
     cfg: PlotConfig,
@@ -463,13 +474,9 @@ def _estimate_raw_selection_mb(
     """Estimate total selected raw data size for one polarization across files."""
     total_points = 0
     for spec in specs:
-        window = _overlap_window(spec, t_start, t_end)
-        if window is None:
+        if _overlap_window(spec, t_start, t_end) is None:
             continue
-        t0, t1 = window
-        t0s = elapsed_seconds(spec.dt_base, t0)
-        t1s = elapsed_seconds(spec.dt_base, t1)
-        ti0, ti1 = _find_range(spec.time, t0s, t1s)
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         total_points += max(0, ti1 - ti0 + 1) * max(0, fi1 - fi0 + 1)
     return total_points * 4 / (1024 * 1024)
@@ -761,9 +768,7 @@ def calc_bin_sizes(spec: LazySpectrogram, cfg: PlotConfig):
     """Calculate t_bin / f_bin based on actual slice range and target point count."""
     t_start = _as_datetime(cfg.t_start, "t_start")
     t_end = _as_datetime(cfg.t_end, "t_end")
-    t1s = elapsed_seconds(spec.dt_base, t_start)
-    t2s = elapsed_seconds(spec.dt_base, t_end)
-    ti0, ti1 = _find_range(spec.time, t1s, t2s)
+    ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
     fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
     n_t = ti1 - ti0 + 1
     n_f = fi1 - fi0 + 1
@@ -788,13 +793,9 @@ def calc_bin_sizes_for_specs(
     slices = []
 
     for spec in specs:
-        window = _overlap_window(spec, t_start, t_end)
-        if window is None:
+        if _overlap_window(spec, t_start, t_end) is None:
             continue
-        t0, t1 = window
-        t0s = elapsed_seconds(spec.dt_base, t0)
-        t1s = elapsed_seconds(spec.dt_base, t1)
-        ti0, ti1 = _find_range(spec.time, t0s, t1s)
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         n_t = ti1 - ti0 + 1
         n_f = fi1 - fi0 + 1
@@ -850,8 +851,8 @@ def _read_polarization_segments_rebinned(
             f"{seg_start.isoformat()} -> {seg_end.isoformat()}"
         )
         z_seg, tt_seg, freq_seg = spec.read_slice_rebinned(
-            t1=seg_start,
-            t2=seg_end,
+            t1=t_start,
+            t2=t_end,
             f1=cfg.f_start,
             f2=cfg.f_end,
             t_bin=t_bin,
@@ -863,11 +864,7 @@ def _read_polarization_segments_rebinned(
         base_offset = elapsed_seconds(common_base, spec.dt_base)
         tt_common = tt_seg.astype(np.float64) + base_offset
 
-        ti0, ti1 = _find_range(
-            spec.time,
-            elapsed_seconds(spec.dt_base, seg_start),
-            elapsed_seconds(spec.dt_base, seg_end),
-        )
+        ti0, ti1 = _requested_time_indices(spec, t_start, t_end)
         fi0, fi1 = _find_range(spec.freq, cfg.f_start, cfg.f_end)
         native = spec.freq[fi0 : fi1 + 1]
         if raw_freq is not None and (
@@ -1989,10 +1986,7 @@ def process_and_plot(cfg: PlotConfig, data_list: list):
     # Keep exact UTC samples for selection. Only plotting uses date numbers.
     origin = normalize_time(common_base)
     time_values = [origin.shift(float(seconds)) for seconds in tt]
-    time_nums = mdates.date2num([sample.to_datetime() for sample in time_values])
-    time_bounds = (
-        None if tx is None else time_nums[:, None] + (tx - tt[:, None]) / 86400
-    )
+    time_nums, time_bounds = plot_time_axis(time_values, tt, tx)
     print("Axis diagnostics:")
     print(f"  common dt_base: {common_base.isoformat()}")
     print(f"  tt[0], tt[-1]: {float(tt[0]):.6f}, {float(tt[-1]):.6f}")

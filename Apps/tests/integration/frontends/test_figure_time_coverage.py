@@ -403,3 +403,18 @@ def test_invalid_overlapping_column_cannot_hide_valid_exposure(tmp_path):
     (trace,) = preview["figure"]["data"]
     assert trace["x"] == ["2000-01-01T00:00:01Z", _utc(1.2)]
     assert trace["z"] == [[2], [2]]
+
+
+def test_fractional_native_end_keeps_last_preview_column(tmp_path):
+    path = tmp_path / "fractional.fits"
+    times = 0.1 + np.arange(6) * 0.1000008
+    times[-1] += 0.0000008
+    _write_spectrum(path, times, [100, 101], np.ones((2, 2, 6)))
+    preview = build_native_preview(
+        "spectrogram-coverage", {"primary_file": path}, validate_path=str
+    )
+    # Studio binds times through its existing microsecond UTC view.
+    assert preview["coverage_segments"] == [_segment(0.1, 0.600004)]
+    traces = preview["figure"]["data"]
+    assert len(traces) == 1
+    assert np.shape(traces[0]["z"]) == (2, 6)
