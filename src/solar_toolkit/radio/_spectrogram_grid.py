@@ -107,6 +107,28 @@ def selected_bounds(centers, first, last, requested, explicit=None):
     return size, selected
 
 
+def plot_time_axis(stamps, seconds, bounds, *, dates=None):
+    """Project SI sample centers and optional bin edges onto UTC date numbers.
+
+    Use a common origin so identical native edges remain identical. UTC day
+    numbers omit leap seconds, so retain the whole-second UTC offset changes
+    from the exact stamps. A center inside a leap second is not representable.
+    """
+    if dates is None:
+        dates = [stamp.to_datetime() for stamp in stamps]
+    anchor = dates[0].replace(microsecond=0)
+    epoch = mdates.date2num(anchor)
+    fraction = int(stamps[0].utc.split(".")[1]) / 1e9
+    relative = np.asarray(seconds) - seconds[0] + fraction
+    # Rounding here applies only to UTC minus SI, never to the sample times.
+    correction = np.rint((mdates.date2num(dates) - epoch) * 86400 - relative)
+    centers = epoch + (relative + correction) / 86400
+    if bounds is None:
+        return centers, None
+    edges = bounds - seconds[0] + fraction + correction[:, None]
+    return centers, epoch + edges / 86400
+
+
 def _axis(centers, singleton_width, bounds):
     if bounds is None:
         bounds = sample_bounds(centers, singleton_width)

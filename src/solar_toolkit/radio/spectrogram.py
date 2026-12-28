@@ -19,12 +19,13 @@ import matplotlib.dates as mdates
 import numpy as np
 from astropy.io import fits
 
-from solar_toolkit.time import elapsed_seconds
+from solar_toolkit.time import elapsed_seconds, normalize_time
 
 from ._cso_spectrogram import polarization_order, read_cso_axes
 from ._spectrogram_grid import (
     SpectrumGrid,
     exposure_bounds,
+    plot_time_axis,
     sample_breaks,
     selected_bounds,
 )
@@ -187,14 +188,17 @@ def resolve_spectrogram_time_window_multi(cfg, radio_time_range, file_metas):
     return t_start, t_end, mode
 
 
-def _spectrogram_overlap_segments(cfg, t_start, t_end, metas):
+def _spectrogram_overlap_segments(cfg, t_start, t_end, metas, *, native_end=False):
     segments = []
     for meta in metas:
         overlap_start = max(t_start, meta["file_start"])
         overlap_end = min(t_end, meta["file_end"])
         if overlap_start <= overlap_end:
             t1s = elapsed_seconds(meta["dt_base"], overlap_start)
-            t2s = elapsed_seconds(meta["dt_base"], overlap_end)
+            # The file's datetime view truncates fractional microseconds.
+            # Slice by the requested end, or keep every finite native sample
+            # when the request extends through the end of the file.
+            t2s = np.inf if native_end else elapsed_seconds(meta["dt_base"], t_end)
             time_range = _index_range_from_time_values(
                 meta["time_arr"], np.nextafter(t1s, -np.inf), np.nextafter(t2s, np.inf)
             )
@@ -348,7 +352,14 @@ def build_spectrogram_cache(
     print(f"  radio_time_range: {radio_time_range}")
     print(f"  requested t_start / t_end: {t_start} / {t_end}")
 
-    segments = _spectrogram_overlap_segments(cfg, t_start, t_end, metas)
+    native_end = (
+        mode_used == "full"
+        or (mode_used == "auto_radio" and radio_time_range is None)
+        or (mode_used == "user" and not cfg.get("spectrogram_time_end"))
+    )
+    segments = _spectrogram_overlap_segments(
+        cfg, t_start, t_end, metas, native_end=native_end
+    )
     if not segments:
         warnings.warn(
             "No spectrogram FITS file overlaps the requested time window; "
@@ -463,20 +474,17 @@ def build_spectrogram_cache(
 
         freq_out_i = _rebinned_axis_values(freq_arr, fi0, fi1, f_bin)
         time_out_i = _rebinned_axis_values(time_arr, ti0, ti1, time_bin)
-        time_datetimes_i = [
-            shift_datetime(meta["dt_base"], float(sec)) for sec in time_out_i
-        ]
-        time_nums_i = mdates.date2num(time_datetimes_i)
+        origin = normalize_time(meta["dt_base"])
+        stamps = [origin.shift(float(sec)) for sec in time_out_i]
+        time_datetimes_i = [stamp.to_datetime() for stamp in stamps]
+        time_nums_i, plot_bounds = plot_time_axis(
+            stamps, time_out_i, support, dates=time_datetimes_i
+        )
 
         freq_ref = freq_out_i
-        # Use offsets relative to each UTC sample, not an assumed UTC day
-        # length for a whole file that may straddle a leap second.
-        if support is None:
-            support_parts.append(np.full((1, 2), np.nan))
-        else:
-            support_parts.append(
-                time_nums_i[:, None] + (support - time_out_i[:, None]) / 86400
-            )
+        support_parts.append(
+            np.full((1, 2), np.nan) if plot_bounds is None else plot_bounds
+        )
         explicit_parts.append(np.full(len(time_nums_i), exposure is not None))
 
         data_parts.append(data_i)
@@ -550,10 +558,15 @@ def build_spectrogram_cache(
     )
     print("  Spectrogram cache ready; subsequent frames reuse this cached array.")
     print("=" * 60)
+    display_start, display_end = mdates.date2num([t_start, t_end])
+    if native_end:
+        display_end = max(display_end, time_nums[-1])
+        if t_start == t_end and time_nums.size == 1:
+            display_start = display_end
     return SpectrogramCache(
         data=np.asarray(data, dtype=np.float32),
         time_nums=np.asarray(time_nums, dtype=np.float64),
-        display_time_nums=(mdates.date2num(t_start), mdates.date2num(t_end)),
+        display_time_nums=(display_start, display_end),
         time_datetimes=time_datetimes,
         freq=freq_out,
         time_bounds=time_bounds,

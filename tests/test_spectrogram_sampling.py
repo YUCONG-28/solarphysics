@@ -331,3 +331,50 @@ def test_end_stamped_sample_not_assigned_to_next_bin(tmp_path, width):
         assert observed_cell(metadata, center, 101)["time_num"] == center
     if width < 1:
         assert not grid.covers(cache.time_nums[0] + 0.01 / 86400)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_fractional_cadence_retains_last_sample_and_shared_edges(tmp_path, reverse):
+    from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
+
+    times = np.arange(5) * 0.1000008
+    path = _observation(tmp_path, times[::-1] if reverse else times)
+    for options in (
+        {},
+        {"spectrogram_time_display_mode": "full"},
+        {"spectrogram_time_end": START + timedelta(seconds=0.5)},
+    ):
+        cache = _build([path], **options)
+        grid = SpectrumGrid.from_cache(cache)
+        np.testing.assert_array_equal(grid.cols, np.arange(5))
+        np.testing.assert_array_equal(
+            cache.time_bounds[1:, 0], cache.time_bounds[:-1, 1]
+        )
+    # A deliberately earlier end must not be broadened to include 0.4000032 s.
+    crop = _build([path], spectrogram_time_end=START + timedelta(microseconds=400003))
+    assert crop.data.shape[1] == 4
+
+
+@pytest.mark.parametrize("exposure, gaps", [(None, 0), (0.099995, 2)])
+def test_submicrosecond_cadence_distinguishes_dead_time(tmp_path, exposure, gaps):
+    from solar_toolkit.radio._spectrogram_grid import SpectrumGrid
+
+    timing = {} if exposure is None else {"TIMEDEL": exposure}
+    path = _observation(tmp_path, np.arange(3) * 0.1000005, **timing)
+    grid = SpectrumGrid.from_cache(_build([path]))
+    assert np.count_nonzero(grid.cols == -1) == gaps
+
+
+def test_plot_axis_respects_utc_jump_and_submicrosecond_origin():
+    from solar_toolkit.radio._spectrogram_grid import plot_time_axis
+    from solar_toolkit.time import normalize_time
+
+    start = normalize_time("2016-12-31T23:59:59.000000800")
+    stamps = [start, start.shift(2)]
+    nums, bounds = plot_time_axis(stamps, np.array([0.0, 2.0]), None)
+    assert bounds is None
+    midnight = mdates.date2num(datetime(2017, 1, 1))
+    assert (nums[1] - midnight) * 86400 == pytest.approx(8e-7, abs=2e-7)
+    assert (nums[1] - nums[0]) * 86400 == pytest.approx(1, abs=4e-7)
+    with pytest.raises(ValueError):
+        plot_time_axis([start.shift(1)], np.array([1.0]), None)
