@@ -14,8 +14,8 @@
 | 能力 | 范围 |
 | --- | --- |
 | 数据与时间 | 显式 FITS/表格读写、UTC/TAI 处理和按时间排列的序列匹配 |
-| 太阳图像 | AIA/HMI 归一化、掩码、地图几何及 CME 差分 |
-| 射电分析 | 频谱读取、源拟合、重投影、ROI 统计和轨迹 |
+| 太阳图像 | 按 [FITS 观测时间](docs/migration.md#observation-clocks-and-radio-sampling) 配对 AIA/HMI 叠图、归一化、掩码、地图几何及 CME 差分 |
+| 射电分析 | 保留采样缺口的频谱、极化筛选、源拟合、重投影、ROI 统计和轨迹 |
 | X 射线时间序列 | SXR 读取、平滑、导数及预计算亮温的显示 |
 | 模型 | Gaussian 模型；[全球 PFSS](src/solar_toolkit/modeling/pfss/README.md) 需要另装后端和有效的全球径向边界 |
 | 质量诊断 | 规则证据；学习诊断需要显式标签及独立的 [选装依赖](docs/library.md#install) |

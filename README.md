@@ -17,8 +17,8 @@ validation for their own tasks.
 | Capability | Scope |
 | --- | --- |
 | Data and time | Explicit FITS/table I/O, UTC/TAI handling and chronological sequence matching |
-| Solar images | AIA/HMI normalization, masks, map geometry and CME differences |
-| Radio analysis | Spectrum readers, source fitting, reprojection, ROI statistics and trajectories |
+| Solar images | AIA/HMI overlays matched by [FITS observation time](docs/migration.md#observation-clocks-and-radio-sampling), normalization, masks, map geometry and CME differences |
+| Radio analysis | Gap-aware spectra, polarization selection, source fitting, reprojection, ROI statistics and trajectories |
 | X-ray time series | SXR readers, smoothing, derivatives and precomputed brightness-temperature display |
 | Models | Gaussian models; [global PFSS](src/solar_toolkit/modeling/pfss/README.md) requires separately installed backends and a valid global radial boundary |
 | Quality diagnostics | Rule evidence; learned diagnostics require explicit labels and separate [optional profiles](docs/library.md#install) |
