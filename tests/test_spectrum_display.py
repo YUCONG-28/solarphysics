@@ -137,3 +137,67 @@ def test_relative_db_estimation_respects_explicit_masks_and_original_times():
     assert meta["remaining_missing_cells"] == 2
     np.testing.assert_array_equal(data.data, original.data)
     np.testing.assert_array_equal(data.mask, original.mask)
+
+
+@pytest.mark.parametrize(
+    "times",
+    [
+        np.ma.array([0, 1, 2], mask=[False, True, False]),
+        [0, 1, np.inf],
+        [[0], [1], [2]],
+        [np.nan],
+        0.0,
+    ],
+)
+def test_relative_db_requires_a_finite_unmasked_time_vector(times):
+    with pytest.raises(ValueError, match="time"):
+        relative_background_db(np.ones((1, np.size(times))), times)
+
+
+@pytest.mark.parametrize(
+    "high, percentile, expected",
+    [
+        (1e300, 0, [0.0, 6000.0]),
+        (1e300, 100, [-6000.0, 0.0]),
+        (1e23, 100, [-3230.0, 0.0]),
+    ],
+)
+def test_relative_db_extreme_positive_ratios(high, percentile, expected):
+    data = np.array([[1e-300, high]])
+    result, meta = relative_background_db(
+        data, [0, 1], background_percentile=percentile
+    )
+    np.testing.assert_allclose(result[0], expected, rtol=1e-14)
+    assert meta["remaining_missing_cells"] == 0
+    np.testing.assert_array_equal(data, [[1e-300, high]])
+
+
+def test_relative_db_short_gap_with_unrepresentable_intensity_slope():
+    data = [[1.0, np.nan, 1e308], [1e308, np.nan, 1.0]]
+    result, meta = relative_background_db(
+        data, [0.0, 0.05, 0.1], max_gap_seconds=0.1, background_percentile=50
+    )
+    # The midpoint equals the median of the original pair in either direction.
+    np.testing.assert_allclose(result[:, 1], 0.0, atol=1e-12)
+    assert meta["estimated_cells"] == 2
+    assert meta["remaining_missing_cells"] == 0
+
+
+def test_compaction_counts_fully_masked_columns_including_ends():
+    values = np.ma.array([[9, 0, 8, -1, 7]], mask=[[True, False, True, False, True]])
+    arrays = {"intensity": values, "time_edges_unix": np.arange(6)}
+    field, _, retained, _, meta = compact_spectrum_time(arrays, 1.5)
+    np.testing.assert_array_equal(field, [[0, -1]])
+    np.testing.assert_array_equal(retained, [1, 3])
+    assert meta["removed_no_data_time_columns"] == 3
+    assert meta["removed_internal_time_columns"] == 1
+    assert meta["removed_time_seconds"] == 3
+
+
+@pytest.mark.parametrize(
+    "edges", [[0, np.nan, 2], [0, 1, np.inf], np.ma.array([0, 1, 2], mask=[0, 1, 0])]
+)
+def test_compaction_rejects_invalid_time_edges(edges):
+    arrays = {"intensity": np.ones((1, 2)), "time_edges_unix": edges}
+    with pytest.raises(ValueError, match="time edges"):
+        compact_spectrum_time(arrays, 0.5)
