@@ -204,3 +204,20 @@ def test_scientific_filename_extraction_retains_nanoseconds_and_rejects_date_onl
     ]:
         with pytest.raises(ValueError):
             extract_timestamp_from_filename(filename)
+
+
+@pytest.mark.parametrize(
+    "clock",
+    ["20200101_044837", "2020-01-01T044837", "2020-01-01T04:48:37", "20200101044837"],
+)
+def test_hmi_record_number_does_not_hide_tai_label(clock):
+    from solar_toolkit.time import extract_time_from_filename
+
+    # The number after the scale belongs to the product, not to the seconds.
+    filename = f"hmi.m_45s.{clock}.125_TAI.2.magnetogram.fits.gz"
+    assert extract_time_from_filename(filename) == dt.datetime(
+        2020, 1, 1, 4, 48, 0, 125000
+    )
+    assert extract_time_from_filename(
+        f"hmi.m_45s.{clock}_TAI.2.magnetogram.fits"
+    ) == dt.datetime(2020, 1, 1, 4, 48, 0)

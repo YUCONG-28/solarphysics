@@ -164,7 +164,19 @@ def test_hmi_magnetogram_actual_workflow_reads_compressed_sources(tmp_path):
 
 
 def test_hmi_overlay_actual_workflow_discovers_gzip_aia_and_hmi(tmp_path, monkeypatch):
+    import matplotlib.pyplot as plt
+    from astropy.visualization.wcsaxes import WCSAxes
+
     from solar_toolkit.hmi.overlay import run_overlay_workflow
+
+    save = plt.savefig
+    axes = []
+
+    def capture_plot(*args, **kwargs):
+        axes.append(list(plt.gcf().axes))
+        return save(*args, **kwargs)
+
+    monkeypatch.setattr(plt, "savefig", capture_plot)
 
     paths = []
     for hmi in (False, True):
@@ -187,6 +199,8 @@ def test_hmi_overlay_actual_workflow_discovers_gzip_aia_and_hmi(tmp_path, monkey
         dpi=30,
     )
     assert len(results) == 2 and all(path.is_file() for path in results)
+    assert len(axes) == 2
+    assert all(len(row) == 1 and isinstance(row[0], WCSAxes) for row in axes)
     assert [sha256(path.read_bytes()).hexdigest() for path in paths] == before
 
 

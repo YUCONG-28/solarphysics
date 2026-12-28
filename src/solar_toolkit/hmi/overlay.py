@@ -88,10 +88,7 @@ def run_overlay_workflow(
     from solar_toolkit.time.formatting import (
         format_time_for_display,
     )
-    from solar_toolkit.visualization.plotting import (
-        create_figure_with_white_background,
-        setup_chinese_font,
-    )
+    from solar_toolkit.visualization.plotting import setup_chinese_font
 
     setup_chinese_font()
 
@@ -244,7 +241,7 @@ def run_overlay_workflow(
                 gaussian_sigma,
             )
 
-            figure, axes = create_figure_with_white_background(figsize=figure_size)
+            figure = plt.figure(figsize=figure_size, facecolor="white")
             axes = figure.add_subplot(projection=aligned_aia_map)
             aligned_aia_map.plot(axes=axes, norm=norm)
             aligned_aia_map.draw_grid(axes=axes)
